@@ -1,6 +1,6 @@
-# Canonical Flowchart JSON: proposal (format version 1)
+# Canonical Flowchart JSON: format version 1
 
-Status: proposal for F2. It becomes the specification when the F2 encoder and its tests exist; this file is then updated to match the code.
+Status: implemented in `flowchart_engine` 0.1.0 (F2) and covered by tests. Where the code differs from the F1 proposal, the "Implementation notes" section at the end says so; the code and its tests are authoritative.
 
 ## 1. Encoding rules
 
@@ -103,3 +103,19 @@ Status: proposal for F2. It becomes the specification when the F2 encoder and it
 ## 7. Not in the document
 
 Zoom, camera position, selection, active tool, open panels, hover, in-progress connection, layout previews, undo history. Persisting any of these needs a stated product requirement and a separate per-device store.
+
+## 8. Implementation notes (F2): where the code differs from the F1 proposal
+
+| Topic | Proposal | Implemented |
+|---|---|---|
+| Node note field | `note` | `note` (same). One field serves "description" and "notes" of the brief. |
+| Timestamps | host supplied | `createdAt` and `updatedAt` are always written, normalized to UTC milliseconds. On read, a missing `createdAt` becomes the Unix epoch and a missing `updatedAt` equals `createdAt`. `contentFingerprint` leaves both out. |
+| Text and size limits | 20,000 nodes, 60,000 edges, text 10,000 chars, document 20 MB | Same defaults. Nodes, edges, groups (5,000), lanes (200) and text length are checked by rule `S007`; the 20 MB text limit is enforced by the decoder (`CodecOptions.maxChars`, counted in characters). |
+| Duplicate ids | structural error | Maps cannot hold duplicates, so the decoder returns `Malformed` with `S001` and never merges. Duplicate port ids inside one node are `S001` from validation. |
+| Mixed lane orientation | not specified | Reported as `S006`. |
+| Damaged documents | "loaded for repair" | Documents that are well-formed JSON but structurally wrong (missing endpoint, zero size, ...) do load and are reported by `validateFlowchart`. Documents that are not valid JSON, have the wrong type for a field, or duplicate ids are `Malformed` and are not loaded. |
+| Unknown enum values | not specified | A value such as an unknown `route` or `dir` makes the document `Malformed`. Unknown `type` and `shape` strings are fine. |
+| Settings | `profile`, `direction`, `grid` | Same; each is omitted when it equals its default (`basic`, `tb`, 20). |
+| Rule ids | S001-S006, P001-P009, I001-I003 | Added `S007` (limits), `P010` (port direction), `P011` (identical parallel edges). `I001`-`I003` are deferred to F4 because they need routing. |
+
+Key facts that tests lock in: key order and list order (`codec_search_interop_test.dart`, golden strings), number formatting, round trip of every field, preservation of unknown fields at document, node and edge level, refusal of newer versions with the raw text kept, migrations, and fuzzed input never throwing.

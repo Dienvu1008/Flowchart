@@ -1,0 +1,19 @@
+name: ci
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dart-lang/setup-dart@v1
+      - name: Engine purity (ADR-0002)
+        run: dart run tools/check_engine_purity.dart
+      - name: Engine analyze and test
+        working-directory: packages/flowchart_engine
+        run: |
+          dart pub get
+          dart analyze --fatal-infos
+          dart test

@@ -1,0 +1,12 @@
+name: flowchart_engine
+description: >-
+  Pure Dart flowchart engine: directed graph model, operations with undo/redo,
+  validation and diagnostics, canonical JSON, search and interchange contracts.
+  No Flutter, no storage, no host application dependency.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0
