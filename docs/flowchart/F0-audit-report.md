@@ -124,7 +124,7 @@ Package sizes (Dart lines, tests count files): foundation 469, domain 5,016, app
 
 | Risk | Evidence | Mitigation |
 |---|---|---|
-| Newer diagram packages need a newer Dart than LifeFlow | `vyuh_diagram_*` 4.10.0 require Dart `^3.14.0`; LifeFlow and this machine use 3.13.2 | Unusable here until LifeFlow upgrades Flutter. F1 records it. |
+| Newest Vyuh Diagram needs a newer Dart than LifeFlow | `vyuh_diagram_*` 4.10.0 require Dart `^3.14.0`; LifeFlow and this machine use 3.13.2. F1 check: `flutter pub add vyuh_diagram_flutter` resolves to the older 3.13.0 here, so it is usable only in an older release line. | Recorded in F1 evaluation. (F0 first said "unusable"; that was too strong.) |
 | Record schema bump hits older builds | ADR-0135 reasoning | Decide in F5; keep the body versioned and tolerant. |
 | Whole-body review is a weak conflict story for a large diagram | `_reviewedFields` keeps newer, queues the other | Acceptable initial policy per brief; keep both revisions recoverable. |
 | Search needs FTS and triggers for a new table | `search_index.dart` | Plan an `flowcharts_fts` or an extension of the existing indexer in F5. |

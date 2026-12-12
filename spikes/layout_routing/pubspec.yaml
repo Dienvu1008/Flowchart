@@ -1,0 +1,5 @@
+name: layout_routing_spike
+description: F1 throwaway spike. Not part of the product.
+publish_to: none
+environment:
+  sdk: ">=3.5.0 <4.0.0"
