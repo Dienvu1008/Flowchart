@@ -21,6 +21,9 @@ class FlowchartThemeData {
     required this.endFill,
     required this.decisionFill,
     required this.annotationFill,
+    this.laneFill = const Color(0x0A607D8B),
+    this.laneFillAlt = const Color(0x14607D8B),
+    this.laneHeaderFill = const Color(0x24607D8B),
     this.fontFamily,
     this.fontSize = 14,
     this.strokeWidth = 1.5,
@@ -85,6 +88,11 @@ class FlowchartThemeData {
   final Color endFill;
   final Color decisionFill;
   final Color annotationFill;
+
+  /// Swimlane bands alternate between [laneFill] and [laneFillAlt].
+  final Color laneFill;
+  final Color laneFillAlt;
+  final Color laneHeaderFill;
   final String? fontFamily;
   final double fontSize;
   final double strokeWidth;
@@ -115,9 +123,33 @@ class FlowchartThemeData {
         endFill: endFill,
         decisionFill: decisionFill,
         annotationFill: annotationFill,
+        laneFill: laneFill,
+        laneFillAlt: laneFillAlt,
+        laneHeaderFill: laneHeaderFill,
         fontFamily: fontFamily ?? this.fontFamily,
         fontSize: fontSize ?? this.fontSize,
         strokeWidth: strokeWidth,
         edgeWidth: edgeWidth,
       );
+
+  List<Object?> get _values => [
+        background, grid, nodeFill, nodeStroke, nodeText, edge, edgeLabelBackground, selection, groupStroke, groupFill, handleFill, //
+        startFill, endFill, decisionFill, annotationFill, laneFill, laneFillAlt, laneHeaderFill, fontFamily, fontSize, strokeWidth, edgeWidth,
+      ];
+
+  /// Value equality: [FlowchartThemeData.of] builds a new object on every
+  /// build, and caches (the overview picture) must see equal themes as equal.
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! FlowchartThemeData) return false;
+    final a = _values, b = other._values;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(_values);
 }

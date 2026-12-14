@@ -1,3 +1,4 @@
+import 'package:flowchart_engine/flowchart_engine.dart' as fe;
 import 'package:flutter/material.dart';
 
 import 'controller.dart';
@@ -28,13 +29,20 @@ Future<void> showFlowchartContextMenu(BuildContext context, FlowchartController 
   final onGroup = hit is HitGroup;
   final onEdge = hit is HitEdge;
   PopupMenuItem<String> item(String id, String label, {bool enabled = true}) => PopupMenuItem<String>(value: id, enabled: enabled, height: 48, child: Text(label));
+  final node = hit is HitNode ? c.document.nodes[hit.id] : null;
+  final isSub = node != null && (node.subflowId != null || c.registry.roleOf(node) == fe.NodeRole.subprocess);
   final items = <PopupMenuEntry<String>>[
     if (onNode) item('edit', strings.editText),
+    if (isSub && c.onOpenSubflow != null) item('subflow', node.subflowId == null ? strings.createSubprocess : strings.openSubprocess),
+    if (onEdge) item('label', strings.editLabel),
     if (onNode) item('duplicate', strings.duplicate),
     if (onNode) item('copy', strings.copy),
     if (onNode) item('cut', strings.cut),
     if (onNode && c.selectedNodeIds.length > 1) item('group', strings.group),
     if ((onNode && c.selectedNodeIds.any((id) => c.document.nodes[id]?.groupId != null)) || onGroup) item('ungroup', strings.ungroup),
+    if (onNode) item('upstream', strings.selectUpstream),
+    if (onNode) item('downstream', strings.selectDownstream),
+    if (onNode) item('connected', strings.selectConnected),
     if (onNode || onEdge || onGroup) item('delete', strings.delete),
     if (!onNode && !onEdge && !onGroup) item('add', strings.addStep),
     if (!onNode && !onEdge && !onGroup) item('paste', strings.paste, enabled: c.canPaste),
@@ -45,6 +53,16 @@ Future<void> showFlowchartContextMenu(BuildContext context, FlowchartController 
   switch (choice) {
     case 'edit' when hit is HitNode:
       c.beginEdit(hit.id);
+    case 'subflow' when hit is HitNode:
+      c.requestOpenSubflow(hit.id);
+    case 'label' when hit is HitEdge:
+      c.beginEdgeEdit(hit.id);
+    case 'upstream' when hit is HitNode:
+      c.selectUpstream(hit.id);
+    case 'downstream' when hit is HitNode:
+      c.selectDownstream(hit.id);
+    case 'connected' when hit is HitNode:
+      c.selectConnected(hit.id);
     case 'duplicate':
       c.duplicateSelection();
     case 'copy':

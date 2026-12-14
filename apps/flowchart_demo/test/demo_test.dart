@@ -294,6 +294,83 @@ void main() {
     });
   });
 
+  group('F4 features in the demo', () {
+    testWidgets('New from template creates a laid-out document with its own id', (t) async {
+      final e = await env(t);
+      await pumpApp(t, e);
+      await t.tap(find.byKey(const ValueKey('act-template')));
+      await t.pumpAndSettle();
+      expect(find.text('Approval Workflow'), findsOneWidget);
+      await t.tap(find.text('Approval Workflow'));
+      await t.pumpAndSettle();
+      final d = controllerOf(t).document;
+      expect(d.title, 'Approval Workflow');
+      expect(d.lanes.length, 2);
+      expect(d.id, isNot('template-approval'));
+      expect(fe.validateFlowchart(d).where((x) => x.isError), isEmpty);
+    });
+
+    testWidgets('a subprocess step opens its own flowchart; Back returns to the parent with its edits', (t) async {
+      final e = await env(t);
+      await pumpApp(t, e);
+      final c = controllerOf(t);
+      final sp = c.addNode('subprocess', at: const Offset(800, 100), text: 'Billing')!;
+      await t.pump();
+      c.requestOpenSubflow(sp);
+      await settle(t);
+      await t.pumpAndSettle();
+      expect(c.document.title, 'Billing');
+      expect(find.text('Order handling › Billing •'), findsOneWidget);
+      final childId = c.document.id;
+      c.addNode('process', text: 'Check invoice');
+      await t.pump();
+      await t.tap(find.byKey(const ValueKey('act-back')));
+      await t.pumpAndSettle();
+      expect(c.document.title, 'Order handling');
+      expect(c.document.nodes[sp]!.subflowId, childId, reason: 'the step is linked to the new flowchart');
+      expect(find.byKey(const ValueKey('act-back')), findsNothing);
+      // Opening it again shows the edits made before.
+      c.requestOpenSubflow(sp);
+      await settle(t);
+      await t.pumpAndSettle();
+      expect(c.document.nodes.values.any((n) => n.text == 'Check invoice'), isTrue);
+    });
+
+    testWidgets('search from the app bar highlights and steps through matches', (t) async {
+      final e = await env(t);
+      await pumpApp(t, e);
+      await t.tap(find.byKey(const ValueKey('act-search')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('search-field')), 'order');
+      await t.pump();
+      final c = controllerOf(t);
+      expect(c.searchMatches, isNotEmpty);
+      expect(c.selectedNodeIds, isNotEmpty);
+      await t.tap(find.byKey(const ValueKey('act-search')));
+      await t.pumpAndSettle();
+      expect(c.searchText, '');
+    });
+
+    testWidgets('wide layout shows the mini-map; narrow does not but offers auto layout in the menu', (t) async {
+      final e = await env(t);
+      await pumpApp(t, e);
+      expect(find.byType(FlowchartMiniMap), findsOneWidget);
+      t.view.physicalSize = const Size(412, 860);
+      await t.pump();
+      await t.pump();
+      expect(find.byType(FlowchartMiniMap), findsNothing);
+      await t.tap(find.byKey(const ValueKey('act-more')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Auto layout'));
+      await t.pumpAndSettle();
+      expect(controllerOf(t).isPreviewingLayout, isTrue);
+      await t.tap(find.byKey(const ValueKey('layout-apply')));
+      await t.pumpAndSettle();
+      expect(controllerOf(t).isPreviewingLayout, isFalse);
+      expect(controllerOf(t).canUndo, isTrue);
+    });
+  });
+
   group('sample document', () {
     test('is valid, has no structural errors and uses ports, loops, a group and an annotation', () {
       final d = sampleDocument();

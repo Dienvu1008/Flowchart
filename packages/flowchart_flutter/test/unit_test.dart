@@ -390,6 +390,11 @@ void main() {
       expect(cache.recordings, 2);
       cache.pictureFor(c, FlowchartThemeData.dark());
       expect(cache.recordings, 3);
+      // Regression (measured on the phone): an equal theme built anew each
+      // frame must not re-record the picture.
+      cache.pictureFor(c, FlowchartThemeData.dark());
+      cache.pictureFor(c, FlowchartThemeData.dark().copyWith());
+      expect(cache.recordings, 3);
       cache.dispose();
     });
   });

@@ -1,4 +1,9 @@
+import 'dart:math' as math;
+
 import '../graph/graph.dart';
+import '../model/geometry.dart';
+import '../route/obstacle_router.dart';
+import '../route/routing.dart';
 import '../model/document.dart';
 import '../model/edge.dart';
 import '../model/group_lane.dart';
@@ -21,14 +26,109 @@ List<Diagnostic> validateFlowchart(
   DiagramProfile? profile,
   FlowchartLimits limits = const FlowchartLimits(),
   bool? Function(String flowchartId)? isSubflowEmpty,
+  Map<String, RoutedPath>? routes,
 }) {
   final reg = registry ?? NodeTypeRegistry.builtIn();
   final prof = profile ?? DiagramProfile.byId(doc.settings.profile);
   final out = <Diagnostic>[];
   _structural(doc, reg, limits, out);
   _process(doc, reg, prof, isSubflowEmpty, out);
+  _layout(doc, reg, prof, routes, out);
   out.sort(_compare);
   return out;
+}
+
+// ----------------------------------------------------- informational
+
+/// I001 crossings, I002 long connectors (both need [routes], the drawn
+/// geometry), I003 overlapping nodes.
+void _layout(FlowchartDocument doc, NodeTypeRegistry reg, DiagramProfile prof, Map<String, RoutedPath>? routes, List<Diagnostic> out) {
+  void add(String rule, String message, {List<String> nodes = const [], List<String> edges = const [], Map<String, String> params = const {}}) {
+    final level = prof.levelOf(rule, Severity.info);
+    if (level == null) return;
+    out.add(Diagnostic(ruleId: rule, severity: level, message: message, params: params, nodeIds: nodes, edgeIds: edges));
+  }
+
+  // I003: boxes of two nodes overlap (annotations may sit on anything).
+  final idx = ObstacleIndex(doc);
+  final realNodes = [for (final n in doc.nodesSorted) if (reg.roleOf(n) != NodeRole.annotation) n];
+  for (final n in realNodes) {
+    for (final (id, r) in idx.query(n.bounds)) {
+      if (id.compareTo(n.id) <= 0) continue;
+      final other = doc.nodes[id]!;
+      if (reg.roleOf(other) == NodeRole.annotation) continue;
+      if (n.bounds.overlaps(r)) {
+        add('I003', 'Steps "${_name(n)}" and "${_name(other)}" overlap.', nodes: [n.id, id]);
+      }
+    }
+  }
+  if (routes == null) return;
+
+  // I002: a connector much longer than the straight distance between its ends.
+  for (final e in doc.edgesSorted) {
+    final p = routes[e.id];
+    if (p == null || p.points.length < 2) continue;
+    final direct = p.start.distanceTo(p.end);
+    final len = p.length;
+    if (len > 400 && len > 3 * direct) {
+      add('I002', 'Connector ${e.id} is ${len.round()} long for ends ${direct.round()} apart; moving its steps closer could make it shorter.',
+          edges: [e.id], params: {'length': '${len.round()}', 'direct': '${direct.round()}'});
+    }
+  }
+
+  // I001: crossings between connectors, counted with a bucket grid of
+  // segments. Reported once, naming the edges with the most crossings.
+  final segs = <(String, Point, Point)>[];
+  for (final e in doc.edgesSorted) {
+    final f = routes[e.id]?.flatten(stepsPerCurve: 6);
+    if (f == null) continue;
+    for (var i = 1; i < f.length; i++) {
+      if (f[i] != f[i - 1]) segs.add((e.id, f[i - 1], f[i]));
+    }
+  }
+  const bucket = 200.0;
+  final grid = <int, List<int>>{};
+  int key(int x, int y) => (x & 0x1FFFFF) << 21 | (y & 0x1FFFFF);
+  for (var s = 0; s < segs.length; s++) {
+    final (_, a, b) = segs[s];
+    for (var bx = (math.min(a.x, b.x) / bucket).floor(); bx <= (math.max(a.x, b.x) / bucket).floor(); bx++) {
+      for (var by = (math.min(a.y, b.y) / bucket).floor(); by <= (math.max(a.y, b.y) / bucket).floor(); by++) {
+        (grid[key(bx, by)] ??= []).add(s);
+      }
+    }
+  }
+  final pairs = <int>{};
+  final perEdge = <String, int>{};
+  for (final cell in grid.values) {
+    for (var i = 0; i < cell.length; i++) {
+      for (var j = i + 1; j < cell.length; j++) {
+        final si = cell[i], sj = cell[j];
+        final (ei, a, b) = segs[si];
+        final (ej, c, d) = segs[sj];
+        if (ei == ej) continue;
+        if (!_properlyCross(a, b, c, d)) continue;
+        final pk = si < sj ? si * segs.length + sj : sj * segs.length + si;
+        if (!pairs.add(pk)) continue;
+        perEdge[ei] = (perEdge[ei] ?? 0) + 1;
+        perEdge[ej] = (perEdge[ej] ?? 0) + 1;
+      }
+    }
+  }
+  final total = pairs.length;
+  final threshold = math.max(5, doc.edges.length ~/ 2);
+  if (total > threshold) {
+    final worst = perEdge.entries.toList()..sort((a, b) => a.value != b.value ? b.value.compareTo(a.value) : a.key.compareTo(b.key));
+    add('I001', 'Connectors cross $total times; an automatic layout may untangle them.',
+        edges: ([for (final e in worst.take(10)) e.key]..sort()), params: {'count': '$total'});
+  }
+}
+
+/// Whether segments a-b and c-d cross at a point inside both (touching ends
+/// and overlapping collinear runs do not count).
+bool _properlyCross(Point a, Point b, Point c, Point d) {
+  double cross(Point o, Point p, Point q) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  final d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 
 int _rank(Severity s) => s.index;

@@ -185,7 +185,7 @@ void main() {
       expect(field, findsOneWidget);
       await t.enterText(field, 'Review work');
       expect(c.document.nodes['p']!.text, 'Work', reason: 'not saved on every keystroke');
-      await t.tap(find.widgetWithText(TextField, 'Note').first.evaluate().isEmpty ? find.byType(TextField).last : find.byType(TextField).last);
+      FocusManager.instance.primaryFocus?.unfocus(); // leaving the field saves
       await t.pump();
       expect(c.document.nodes['p']!.text, 'Review work');
       c.undo();

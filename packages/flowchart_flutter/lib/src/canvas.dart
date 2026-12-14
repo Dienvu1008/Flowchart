@@ -16,7 +16,7 @@ import 'strings.dart';
 import 'theme.dart';
 import 'view_transform.dart';
 
-enum _Mode { idle, pending, panning, pinching, moving, resizing, connecting, marquee }
+enum _Mode { idle, pending, panning, pinching, moving, resizing, connecting, marquee, waypoint }
 
 /// Pointer distance, in logical pixels, before a press becomes a drag.
 const double _touchSlop = 14;
@@ -267,6 +267,8 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
         c.updateConnection(p, hitTest(c, p, metrics: _metrics, allNodePorts: true));
       case _Mode.marquee:
         c.updateMarquee(_downDoc, c.view.toDocument(local));
+      case _Mode.waypoint:
+        c.dragWaypointTo(c.view.toDocument(local));
       case _Mode.idle || _Mode.pinching:
     }
   }
@@ -285,6 +287,8 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
         c.updateMarquee(_downDoc, c.view.toDocument(e.localPosition));
       case _Mode.panning:
         c.panBy(e.localPosition - _downLocal);
+      case _Mode.waypoint:
+        c.dragWaypointTo(c.view.toDocument(e.localPosition));
       default:
     }
   }
@@ -302,6 +306,12 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
       return;
     }
     switch (h) {
+      case HitWaypoint(:final edgeId, :final index):
+        c.beginWaypointDrag(edgeId, index: index);
+        _mode = _Mode.waypoint;
+      case HitWaypointAdd(:final edgeId, :final insertAt, :final at):
+        c.beginWaypointDrag(edgeId, insertAt: insertAt, at: at);
+        _mode = _Mode.waypoint;
       case HitMoveHandle():
         c.beginMove();
         _mode = c.isMoving ? _Mode.moving : _Mode.panning;
@@ -329,7 +339,7 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
         }
         c.beginMove();
         _mode = c.isMoving ? _Mode.moving : _Mode.panning;
-      case HitEdge() || HitNone():
+      case HitEdge() || HitNone() || HitLane():
         if (mouse) {
           c.beginMarquee(_downDoc, additive: _additive);
           _mode = _Mode.marquee;
@@ -361,6 +371,8 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
         c.commitConnection();
       case _Mode.marquee:
         c.endMarquee();
+      case _Mode.waypoint:
+        c.endWaypointDrag();
       case _Mode.panning || _Mode.idle || _Mode.pinching:
     }
     _mode = _Mode.idle;
@@ -406,7 +418,11 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
         }
       case HitEdge(:final id):
         if (isDouble) {
-          widget.onEdgeActivated?.call(id);
+          if (widget.onEdgeActivated != null) {
+            widget.onEdgeActivated!(id);
+          } else if (!widget.readOnly) {
+            c.beginEdgeEdit(id);
+          }
         } else if (_additive) {
           c.toggleEdge(id);
         } else {
@@ -422,8 +438,12 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
         c.selectNodes([nodeId]);
       case HitHandle(:final nodeId):
         c.selectNodes([nodeId]);
-      case HitMoveHandle():
+      case HitMoveHandle() || HitWaypointAdd():
         break;
+      case HitWaypoint(:final edgeId, :final index):
+        if (isDouble && !widget.readOnly) c.removeWaypoint(edgeId, index);
+      case HitLane(:final id):
+        c.selectLanes([id], additive: _additive);
       case HitNone():
         // An empty spot inside a group selects the group (its move button
         // then appears); elsewhere a tap clears the selection.
@@ -470,7 +490,7 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
 
   void _startPinch() {
     _longPressTimer?.cancel();
-    if (_mode == _Mode.moving || _mode == _Mode.resizing || _mode == _Mode.connecting || _mode == _Mode.marquee) c.cancelGesture();
+    if (_mode == _Mode.moving || _mode == _Mode.resizing || _mode == _Mode.connecting || _mode == _Mode.marquee || _mode == _Mode.waypoint) c.cancelGesture();
     _mode = _Mode.pinching;
     final pts = _pointers.values.toList();
     _pinchStartDist = math.max(1, (pts[0] - pts[1]).distance);
@@ -593,9 +613,9 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
           HandleKind.left || HandleKind.right => SystemMouseCursors.resizeLeftRight,
         },
       HitPort() => SystemMouseCursors.precise,
-      HitMoveHandle() => SystemMouseCursors.move,
+      HitMoveHandle() || HitWaypoint() || HitWaypointAdd() => SystemMouseCursors.move,
       HitNode() => SystemMouseCursors.grab,
-      HitEdge() || HitGroup() => SystemMouseCursors.click,
+      HitEdge() || HitGroup() || HitLane() => SystemMouseCursors.click,
       HitNone() => SystemMouseCursors.basic,
     };
   }
@@ -654,6 +674,8 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
             ),
             if (c.editingNodeId != null && c.document.nodes[c.editingNodeId] != null)
               NodeTextEditor(key: ValueKey<String>('edit-${c.editingNodeId}'), controller: c, node: c.document.nodes[c.editingNodeId]!, theme: theme),
+            if (c.editingEdgeId != null && c.routeOf(c.editingEdgeId!) != null)
+              EdgeLabelEditor(key: ValueKey<String>('edit-edge-${c.editingEdgeId}'), controller: c, edgeId: c.editingEdgeId!, theme: theme, strings: widget.strings),
           ]),
         );
       }),
@@ -751,6 +773,94 @@ class _NodeTextEditorState extends State<NodeTextEditor> {
               enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: widget.theme.selection, width: 2)),
               focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: widget.theme.selection, width: 2)),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The single-line field shown on a connector while its label is edited.
+/// Enter or a tap elsewhere saves; Escape discards; an empty text removes
+/// the label.
+class EdgeLabelEditor extends StatefulWidget {
+  const EdgeLabelEditor({super.key, required this.controller, required this.edgeId, required this.theme, this.strings = const FlowchartStrings()});
+
+  final FlowchartController controller;
+  final String edgeId;
+  final FlowchartThemeData theme;
+  final FlowchartStrings strings;
+
+  @override
+  State<EdgeLabelEditor> createState() => _EdgeLabelEditorState();
+}
+
+class _EdgeLabelEditorState extends State<EdgeLabelEditor> {
+  late final TextEditingController _text = TextEditingController(text: widget.controller.document.edges[widget.edgeId]?.label ?? '');
+  final FocusNode _focus = FocusNode(debugLabel: 'EdgeLabelEditor');
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length);
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _commit();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  void _commit() {
+    if (_done) return;
+    _done = true;
+    widget.controller.commitEdgeEdit(_text.text);
+  }
+
+  void _cancel() {
+    if (_done) return;
+    _done = true;
+    widget.controller.cancelEdgeEdit();
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final route = c.routeOf(widget.edgeId)!;
+    final (mid, _) = route.pointAt(0.5);
+    final at = c.view.toScreen(Offset(mid.x, mid.y));
+    const width = 180.0, height = 40.0;
+    return Positioned(
+      left: at.dx - width / 2,
+      top: at.dy - height / 2,
+      width: width,
+      height: height,
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _cancel},
+        child: TextField(
+          controller: _text,
+          focusNode: _focus,
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: widget.theme.nodeText),
+          onSubmitted: (_) => _commit(),
+          onTapOutside: (_) => _commit(),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            hintText: widget.strings.label,
+            fillColor: widget.theme.background.withValues(alpha: 0.96),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            border: OutlineInputBorder(borderSide: BorderSide(color: widget.theme.selection, width: 2)),
+            enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: widget.theme.selection, width: 2)),
+            focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: widget.theme.selection, width: 2)),
           ),
         ),
       ),

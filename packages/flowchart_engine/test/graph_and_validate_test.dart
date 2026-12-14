@@ -6,6 +6,10 @@ import 'support.dart';
 List<Diagnostic> v(FlowchartDocument d, {DiagramProfile? profile, bool? Function(String)? sub}) =>
     validateFlowchart(d, profile: profile ?? DiagramProfile.process, isSubflowEmpty: sub);
 
+/// Structural and process findings only: these tests stack nodes at the same
+/// place on purpose, which the layout hint I003 would report.
+List<Diagnostic> vp(FlowchartDocument d) => [for (final x in v(d)) if (!x.ruleId.startsWith('I')) x];
+
 Iterable<String> rules(List<Diagnostic> ds) => ds.map((d) => d.ruleId);
 
 FlowchartDocument docOf(List<FlowNode> n, List<FlowEdge> e, {List<FlowGroup> g = const [], List<FlowLane> l = const []}) =>
@@ -154,7 +158,7 @@ void main() {
         edge('1', 's', 'p'),
         edge('2', 'p', 'e')
       ]);
-      expect(v(d), isEmpty);
+      expect(vp(d), isEmpty);
     });
 
     test('loops, many starts, many ends and parallel branches are not errors or warnings by themselves', () {
@@ -173,7 +177,7 @@ void main() {
         edge('5', 'p', 'd'),
         edge('6', 'd', 'e2', label: 'z'),
       ]);
-      expect(v(d), isEmpty);
+      expect(vp(d), isEmpty);
     });
 
     test('P001 and P002 missing start and end, but not for an empty document or annotation-only', () {
@@ -226,7 +230,7 @@ void main() {
 
     test('annotations are never counted as loose parts or dead ends', () {
       final d = docOf([node('s', 'start', 0, 0), node('e', 'end', 0, 0), node('n', 'annotation', 0, 0, text: 'note')], [edge('1', 's', 'e')]);
-      expect(v(d), isEmpty);
+      expect(vp(d), isEmpty);
     });
 
     test('P008 subprocess without a target or with an empty one', () {
@@ -288,6 +292,45 @@ void main() {
       expect(a, b);
       final sev = v(d).map((x) => x.severity.index).toList();
       expect([...sev]..sort(), sev);
+    });
+
+    test('I003 overlapping steps are a hint; annotations on top of steps are not', () {
+      final d = docOf([node('a', 'process', 0, 0), node('b', 'process', 100, 30), node('c', 'process', 400, 0), node('n', 'annotation', 10, 10)], []);
+      final i3 = v(d).where((x) => x.ruleId == 'I003').toList();
+      expect(i3.length, 1);
+      expect(i3.single.nodeIds, ['a', 'b']);
+      expect(i3.single.severity, Severity.info);
+    });
+
+    test('I002 a connector far longer than the distance between its ends', () {
+      final d = docOf([node('a', 'process', 0, 0), node('b', 'process', 300, 0)], [edge('e', 'a', 'b'), edge('f', 'b', 'a')]);
+      const detour = RoutedPath(PathKind.polyline, [Point(140, 35), Point(140, 900), Point(300, 900), Point(300, 35)]);
+      const direct = RoutedPath(PathKind.polyline, [Point(300, 35), Point(140, 35)]);
+      final out = validateFlowchart(d, profile: DiagramProfile.process, routes: {'e': detour, 'f': direct});
+      expect(out.where((x) => x.ruleId == 'I002').map((x) => x.edgeIds.single), ['e']);
+      expect(validateFlowchart(d).where((x) => x.ruleId == 'I002'), isEmpty, reason: 'needs routes');
+    });
+
+    test('I001 many crossings are reported once, naming the worst connectors', () {
+      // A grid of 6 horizontal and 6 vertical connectors: 36 crossings.
+      final nodes = <FlowNode>[];
+      final edges = <FlowEdge>[];
+      final routes = <String, RoutedPath>{};
+      for (var i = 0; i < 6; i++) {
+        nodes.addAll([node('l$i', 'process', -200, i * 100.0, w: 20, h: 20), node('r$i', 'process', 800, i * 100.0, w: 20, h: 20)]);
+        nodes.addAll([node('t$i', 'process', i * 100.0, -200, w: 20, h: 20), node('b$i', 'process', i * 100.0, 800, w: 20, h: 20)]);
+        edges.addAll([edge('h$i', 'l$i', 'r$i'), edge('v$i', 't$i', 'b$i')]);
+        routes['h$i'] = RoutedPath(PathKind.polyline, [Point(-180, i * 100.0 + 10), Point(800, i * 100.0 + 10)]);
+        routes['v$i'] = RoutedPath(PathKind.polyline, [Point(i * 100.0 + 10, -180), Point(i * 100.0 + 10, 800)]);
+      }
+      final d = docOf(nodes, edges);
+      final i1 = validateFlowchart(d, routes: routes).where((x) => x.ruleId == 'I001').toList();
+      expect(i1.length, 1);
+      expect(i1.single.params['count'], '36');
+      expect(i1.single.edgeIds.length, 10);
+      // Parallel lines do not cross.
+      final parallel = {for (final e in edges) e.id: RoutedPath(PathKind.polyline, [Point(0, edges.indexOf(e) * 10.0), Point(500, edges.indexOf(e) * 10.0)])};
+      expect(validateFlowchart(d, routes: parallel).where((x) => x.ruleId == 'I001'), isEmpty);
     });
 
     test('every diagnostic has an id, a message and a stable message key', () {

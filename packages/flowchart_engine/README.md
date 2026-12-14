@@ -1,6 +1,6 @@
 # flowchart_engine
 
-Pure Dart engine for flowcharts: a directed graph model, edit operations with exact undo/redo, validation and process diagnostics, a deterministic JSON format, search, and interchange contracts. No Flutter, storage or host dependency (ADR-0002). Basic connector routing (straight, elbow, curved, waypoints, parallel spacing, self loops) is included; obstacle-aware routing and automatic layout arrive in phase F4. The Flutter editor is `flowchart_flutter`.
+Pure Dart engine for flowcharts: a directed graph model, edit operations with exact undo/redo, validation and process diagnostics, a deterministic JSON format, search, and interchange contracts. No Flutter, storage or host dependency (ADR-0002). It also routes connectors (straight, elbow, curved, orthogonal around other nodes), lays diagrams out automatically (layered, four directions, swimlanes), and ships nine templates. The Flutter editor is `flowchart_flutter`.
 
 ## Quick start
 
@@ -40,6 +40,10 @@ final findings = validateFlowchart(editor.document, profile: DiagramProfile.proc
 | Canonical JSON, versions, migrations | `encodeFlowchart`, `decodeFlowchart`, `CodecOptions` |
 | Search | `searchFlowchart` |
 | Port positions, connector geometry, path measurement | `portPoint`, `resolveEnds`, `BasicRouter`, `RoutedPath` |
+| Connectors around other nodes | `ObstacleRouter`, `ObstacleIndex`, `ObstacleRouteOptions` |
+| Automatic layout (preview as a result, apply as one operation) | `layeredLayout`, `LayoutOptions`, `LayoutResult` |
+| Swimlane geometry | `laneBands`, `laneAt`, `laneExtent` |
+| Templates (JSON with `extensions.template`) | `TemplateLibrary`, `FlowchartTemplate`, `TemplateInfo` |
 | Import/export contracts with loss reports | `FlowchartImporter`, `FlowchartExporter`, `LossItem` |
 
 ## Guarantees
@@ -65,8 +69,9 @@ dart run ../../tools/check_engine_purity.dart       # from repo root: dart run t
 
 ## Known limits (F2)
 
-- No automatic layout yet (F4). `BasicRouter` ignores unrelated nodes, so a connector can cross one; `orthogonal` is drawn like `elbow` until F4.
+- `ObstacleRouter` handles `auto` and `orthogonal` connectors without bend points; curved connectors and connectors with bend points can cross nodes. It has a per-edge budget and falls back to the simple path; routing every connector of a 1,000-edge diagram takes about 0.7 s on a desktop, so hosts should route what is visible (as `flowchart_flutter` does).
+- `layeredLayout` ignores edges spanning more than `maxSpan` (40) ranks when ordering; annotations keep their place.
 - Search matches by code unit with platform case folding; it does not normalize accents. Hosts that need that should normalize text first.
-- Diagnostics `I001` to `I003` (crossings, long connectors, density) need routing and are not implemented.
+- Diagnostics `I001` (crossings) and `I002` (long connectors) run only when the host passes the drawn routes to `validateFlowchart`.
 - Draw order follows id order; there is no z-order field in format version 1.
 - `sdk: >=3.5.0` is declared but only Dart 3.13.2 has been exercised.

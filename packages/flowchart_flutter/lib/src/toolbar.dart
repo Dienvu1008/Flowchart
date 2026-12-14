@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'controller.dart';
+import 'layout_sheet.dart';
 import 'strings.dart';
 
 /// Editing actions as icon buttons: undo and redo, delete, duplicate, group,
@@ -41,6 +42,7 @@ class FlowchartToolbar extends StatelessWidget {
             b(Icons.copy_all_outlined, strings.duplicate, c.selectedNodeIds.isNotEmpty ? c.duplicateSelection : null, key: const ValueKey('tb-duplicate')),
             b(Icons.group_work_outlined, strings.group, c.selectedNodeIds.isNotEmpty ? c.groupSelection : null, key: const ValueKey('tb-group')),
             b(Icons.layers_clear_outlined, strings.ungroup, sel ? c.ungroupSelection : null, key: const ValueKey('tb-ungroup')),
+            b(Icons.account_tree_outlined, strings.autoLayout, c.document.nodes.isEmpty ? null : () => showFlowchartLayoutSheet(context, c, strings: strings), key: const ValueKey('tb-layout')),
             b(Icons.zoom_out, strings.zoomOut, () => c.zoomBy(0.8), key: const ValueKey('tb-zoom-out')),
             b(Icons.zoom_in, strings.zoomIn, () => c.zoomBy(1.25), key: const ValueKey('tb-zoom-in')),
           ],

@@ -119,3 +119,9 @@ Zoom, camera position, selection, active tool, open panels, hover, in-progress c
 | Rule ids | S001-S006, P001-P009, I001-I003 | Added `S007` (limits), `P010` (port direction), `P011` (identical parallel edges). `I001`-`I003` are deferred to F4 because they need routing. |
 
 Key facts that tests lock in: key order and list order (`codec_search_interop_test.dart`, golden strings), number formatting, round trip of every field, preservation of unknown fields at document, node and edge level, refusal of newer versions with the raw text kept, migrations, and fuzzed input never throwing.
+
+## 9. Additions in F4 (format version unchanged)
+
+- Templates are ordinary version-1 documents with their metadata in `extensions.template` (`id`, `title`, `description`, `category`, `version`). A document made from a template carries `extensions.fromTemplate` (`id`, `version`) instead. Older readers keep both as extension data.
+- Automatic layout writes ordinary fields only: node `x`/`y`, lane `size`, group bounds, cleared `waypoints`, and `settings.direction`.
+- Diagnostics `I001` (crossings) and `I002` (long connectors) are implemented and need the drawn routes from the host; `I003` reports overlapping steps. None of them stores anything in the document.

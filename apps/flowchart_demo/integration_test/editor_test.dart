@@ -167,6 +167,53 @@ void main() {
     expect(c.document.groups['g1']!.bounds, frame);
   });
 
+  testWidgets('F4: a swimlane template, a step dragged to another lane, auto layout, a label edited on the canvas', (t) async {
+    final tpl = fe.TemplateLibrary.builtIn().byId('approval')!;
+    final c = await launch(t, doc: tpl.instantiate(documentId: 'it-approval', now: DateTime.utc(2026)));
+    expect(c.document.lanes.length, 2);
+    // Drag "Revise request" (Requester) down into the Manager lane.
+    c.centerOnNode('revise');
+    await t.pumpAndSettle();
+    final manager = fe.laneBands(c.document).firstWhere((b) => b.lane.title == 'Manager');
+    final revise = c.document.nodes['revise']!.bounds;
+    final canvasTopLeft = t.getTopLeft(find.byType(FlowchartCanvas));
+    final from = canvasTopLeft + c.view.toScreen(Offset(revise.center.x, revise.center.y));
+    final to = canvasTopLeft + c.view.toScreen(Offset(revise.center.x, (manager.start + manager.end) / 2));
+    final g = await t.startGesture(from);
+    await g.moveBy(const Offset(0, 20));
+    await g.moveTo(to);
+    await g.up();
+    await t.pumpAndSettle();
+    expect(c.document.nodes['revise']!.laneId, manager.lane.id);
+    // Auto layout puts every step back inside its lane band.
+    c.previewLayout(fe.LayoutDirection.leftToRight);
+    c.applyLayoutPreview();
+    await t.pumpAndSettle();
+    for (final n in c.document.nodesSorted) {
+      expect(fe.laneAt(c.document, n.bounds.center), n.laneId, reason: n.id);
+    }
+    // Double tap the "Yes" connector to rename it.
+    final e = c.document.edges.values.firstWhere((x) => x.label == 'Yes');
+    c.centerOn(c.routeOf(e.id)!.bounds.rect);
+    await t.pumpAndSettle();
+    final (mid, _) = c.routeOf(e.id)!.pointAt(0.5);
+    final at = canvasTopLeft + c.view.toScreen(Offset(mid.x, mid.y));
+    expect(hitTest(c, Offset(mid.x, mid.y), metrics: const HitMetrics.touch()), isA<HitEdge>(),
+        reason: 'mid ${Offset(mid.x, mid.y)} route ${c.routeOf(e.id)!.points} hits ${hitTest(c, Offset(mid.x, mid.y), metrics: const HitMetrics.touch()).runtimeType}');
+    await t.tapAt(at);
+    await t.pump(const Duration(milliseconds: 100));
+    final afterFirst = 'selected edges ${c.selectedEdgeIds} nodes ${c.selectedNodeIds} lanes ${c.selectedLaneIds} groups ${c.selectedGroupIds}';
+    await t.tapAt(at);
+    await t.pumpAndSettle();
+    expect(c.editingEdgeId, e.id, reason: 'after first tap: $afterFirst; after second: editing ${c.editingEdgeId} selected ${c.selectedEdgeIds}');
+    final field = find.descendant(of: find.byType(EdgeLabelEditor), matching: find.byType(TextField));
+    expect(field, findsOneWidget);
+    await t.enterText(field, 'Approved');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    expect(c.document.edges[e.id]!.label, 'Approved');
+  });
+
   testWidgets('touch: long press on a node opens the context menu', (t) async {
     final c = await launch(t);
     final p = screenOf(t, c, 'stock');

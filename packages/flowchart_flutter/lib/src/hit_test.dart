@@ -6,6 +6,9 @@ import 'package:flowchart_engine/flowchart_engine.dart' as fe;
 import 'controller.dart';
 import 'convert.dart';
 
+/// Thickness of a swimlane's title strip, in document units.
+const double laneHeaderSize = 40;
+
 /// What lies under a point of the canvas.
 sealed class Hit {
   const Hit();
@@ -47,6 +50,34 @@ class HitPort extends Hit {
   final String portId;
   @override
   String get key => '$nodeId/$portId';
+}
+
+/// The title strip of a swimlane.
+class HitLane extends Hit {
+  const HitLane(this.id);
+  final String id;
+  @override
+  String get key => id;
+}
+
+/// A bend point of the selected connector.
+class HitWaypoint extends Hit {
+  const HitWaypoint(this.edgeId, this.index);
+  final String edgeId;
+  final int index;
+  @override
+  String get key => '$edgeId~$index';
+}
+
+/// An "add bend point" handle of the selected connector; dragging it inserts
+/// a waypoint at [insertAt].
+class HitWaypointAdd extends Hit {
+  const HitWaypointAdd(this.edgeId, this.insertAt, this.at);
+  final String edgeId;
+  final int insertAt;
+  final Offset at;
+  @override
+  String get key => '$edgeId+$insertAt';
 }
 
 /// The move button shown next to the selection.
@@ -110,6 +141,21 @@ Offset? moveHandlePosition(FlowchartController c, HitMetrics m) {
   if (c.view.toScreen(Offset(b.center.dx, y)).dy < m.moveHandleRadius + 4) y = b.bottom + gap;
   return Offset(b.center.dx, y);
 }
+/// The bend-point handles of [edgeId] as drawn and hit. An "add" handle that
+/// would sit within reach of the connector's middle (where its label is, and
+/// where a double tap edits it) is hidden: its place is `Offset(nan, nan)`,
+/// so indices still match [FlowchartController.waypointHandles].
+({List<Offset> points, List<Offset> adds}) visibleWaypointHandles(FlowchartController c, String edgeId, HitMetrics metrics) {
+  final hs = c.waypointHandles(edgeId);
+  final p = c.routeOf(edgeId);
+  if (p == null || hs.adds.isEmpty) return hs;
+  final (mid, _) = p.pointAt(0.5);
+  final minGap = 2 * metrics.handleRadius / c.view.scale;
+  return (
+    points: hs.points,
+    adds: [for (final a in hs.adds) (a - mid.offset).distance < minGap ? const Offset(double.nan, double.nan) : a],
+  );
+}
 /// Nodes whose ports are shown and can be grabbed: the selected ones and
 /// the hovered one.
 Set<String> portNodes(FlowchartController c) {
@@ -132,6 +178,20 @@ Hit hitTest(FlowchartController c, Offset docPoint, {HitMetrics metrics = const 
   if (moveHandle) {
     final m = moveHandlePosition(c, metrics);
     if (m != null && (m - docPoint).distance <= metrics.moveHandleRadius / scale) return const HitMoveHandle();
+  }
+
+  final selEdge = c.singleSelectedEdge;
+  if (selEdge != null && c.editingEdgeId == null) {
+    final tol = metrics.handleRadius / scale;
+    final hs = visibleWaypointHandles(c, selEdge.id, metrics);
+    for (var i = 0; i < hs.points.length; i++) {
+      if ((hs.points[i] - docPoint).distance <= tol) return HitWaypoint(selEdge.id, i);
+    }
+    for (var i = 0; i < hs.adds.length; i++) {
+      if (hs.adds[i].dx.isNaN) continue; // hidden: too close to the label spot
+      // With no bend points yet, both handles insert the first one.
+      if ((hs.adds[i] - docPoint).distance <= tol) return HitWaypointAdd(selEdge.id, hs.points.isEmpty ? 0 : i, hs.adds[i]);
+    }
   }
 
   final single = c.singleSelectedNode;
@@ -178,7 +238,9 @@ Hit hitTest(FlowchartController c, Offset docPoint, {HitMetrics metrics = const 
   String? bestEdge;
   var bestDist = double.infinity;
   for (final e in doc.edgesSorted) {
-    final p = c.routeOf(e.id);
+    // What is drawn: the obstacle-aware route when it is cached (it was
+    // painted), else the simple one. Hit tests never start a route search.
+    final p = c.quickRouteOf(e.id);
     if (p == null) continue;
     if (!p.bounds.rect.inflate(tol).contains(docPoint)) continue;
     final d = p.distanceTo(docPoint.point);
@@ -204,6 +266,17 @@ Hit hitTest(FlowchartController c, Offset docPoint, {HitMetrics metrics = const 
     }
   }
   if (bestGroup != null) return HitGroup(bestGroup);
+
+  // A swimlane's title strip.
+  final bands = fe.laneBands(doc);
+  if (bands.isNotEmpty) {
+    final (from, _) = fe.laneExtent(doc, header: laneHeaderSize);
+    for (final b in bands) {
+      final along = b.horizontal ? docPoint.dx : docPoint.dy;
+      final across = b.horizontal ? docPoint.dy : docPoint.dx;
+      if (across >= b.start && across < b.end && along >= from && along <= from + laneHeaderSize) return HitLane(b.lane.id);
+    }
+  }
   return const HitNone();
 }
 

@@ -12,8 +12,9 @@ import 'store.dart';
 const double wideLayoutBreakpoint = 960;
 
 /// The demo editor: palette, canvas, toolbar and properties panel, with
-/// save, open, export and a diagram check. It uses only the public API of
-/// `flowchart_engine` and `flowchart_flutter`.
+/// save, open, templates, export, search, the diagram check, a mini-map and
+/// subprocess navigation. It uses only the public API of `flowchart_engine`
+/// and `flowchart_flutter`.
 class DemoHome extends StatefulWidget {
   const DemoHome({super.key, required this.openStore, required this.themeMode, required this.onThemeMode, this.controller});
 
@@ -28,11 +29,25 @@ class DemoHome extends StatefulWidget {
   State<DemoHome> createState() => _DemoHomeState();
 }
 
+/// A diagram left open while its subprocess is shown.
+class _Parent {
+  _Parent(this.document, this.savedFingerprint, this.view);
+  final fe.FlowchartDocument document;
+  final String savedFingerprint;
+  final ViewTransform view;
+}
+
 class _DemoHomeState extends State<DemoHome> {
   late final FlowchartController _c = widget.controller ?? FlowchartController(document: sampleDocument());
   FlowchartStore? _store;
   late String _savedFingerprint = fe.contentFingerprint(_c.document);
   final fe.IdGenerator _ids = fe.RandomIdGenerator();
+  final fe.TemplateLibrary _templates = fe.TemplateLibrary.builtIn();
+  final List<_Parent> _parents = [];
+
+  /// Subprocess documents opened in this session, by id, with their last state.
+  final Map<String, fe.FlowchartDocument> _open = {};
+  bool _searching = false;
 
   fe.FlowchartDocument? _dirtyFor;
   bool _dirtyValue = false;
@@ -55,6 +70,8 @@ class _DemoHomeState extends State<DemoHome> {
   @override
   void initState() {
     super.initState();
+    _c.onOpenSubflow = (id) => unawaited(_openSubflow(id));
+    _c.isSubflowEmpty = (id) => _open[id]?.nodes.isEmpty;
     unawaited(widget.openStore().then((s) {
       if (mounted) setState(() => _store = s);
     }));
@@ -84,21 +101,53 @@ class _DemoHomeState extends State<DemoHome> {
     return ok ?? false;
   }
 
-  void _loaded(fe.FlowchartDocument doc) {
+  void _loaded(fe.FlowchartDocument doc, {String? savedFingerprint}) {
     _c.load(doc);
-    _savedFingerprint = fe.contentFingerprint(doc);
+    _savedFingerprint = savedFingerprint ?? fe.contentFingerprint(doc);
     _dirtyFor = null;
     setState(() {});
   }
 
+  /// Opening another top-level diagram leaves any subprocess navigation.
+  void _loadTop(fe.FlowchartDocument doc) {
+    _parents.clear();
+    _open.clear();
+    _loaded(doc);
+  }
+
   Future<void> _new() async {
     if (!await _confirmDiscard()) return;
-    _loaded(blankDocument(_ids.next('fc_')));
+    _loadTop(blankDocument(_ids.next('fc_')));
   }
 
   Future<void> _sample() async {
     if (!await _confirmDiscard()) return;
-    _loaded(sampleDocument(id: _ids.next('fc_')));
+    _loadTop(sampleDocument(id: _ids.next('fc_')));
+  }
+
+  Future<void> _fromTemplate() async {
+    final picked = await showDialog<fe.FlowchartTemplate>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('New from template'),
+        content: SizedBox(
+          width: 460,
+          child: ListView(shrinkWrap: true, children: [
+            for (final t in _templates.templates)
+              ListTile(
+                key: ValueKey('template-${t.info.id}'),
+                leading: const Icon(Icons.account_tree_outlined),
+                title: Text(t.info.title),
+                subtitle: Text('${t.info.category} · ${t.info.description}'),
+                onTap: () => Navigator.pop(c, t),
+              ),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel'))],
+      ),
+    );
+    if (picked == null || !await _confirmDiscard()) return;
+    _loadTop(picked.instantiate(documentId: _ids.next('fc_'), now: DateTime.now().toUtc()));
   }
 
   Future<void> _save() async {
@@ -118,7 +167,7 @@ class _DemoHomeState extends State<DemoHome> {
     }
   }
 
-  Future<void> _open() async {
+  Future<void> _open_() async {
     final store = _store;
     if (store == null) return;
     final items = await store.list();
@@ -151,13 +200,67 @@ class _DemoHomeState extends State<DemoHome> {
     if (!mounted) return;
     switch (r) {
       case fe.Decoded(:final document):
-        _loaded(document);
+        _loadTop(document);
       case fe.Unsupported():
         _say('This file was written by a newer version and was not opened.');
       case fe.Malformed(:final problems):
         _say('Could not open: ${problems.first.message}');
     }
   }
+
+  // ------------------------------------------------------- subprocesses
+
+  /// Opens the flowchart a subprocess step stands for, creating it (linked
+  /// to the step) when it has none. The parent stays open in memory; Back
+  /// returns to it with its edits.
+  Future<void> _openSubflow(String nodeId) async {
+    final node = _c.document.nodes[nodeId];
+    if (node == null) return;
+    var targetId = node.subflowId;
+    fe.FlowchartDocument? target;
+    if (targetId == null) {
+      targetId = _ids.next('fc_');
+      _c.updateNode(nodeId, (n) => n.copyWith(subflowId: targetId));
+      final now = DateTime.now().toUtc();
+      target = fe.FlowchartDocument(id: targetId, title: node.text.trim().isEmpty ? 'Subprocess' : node.text.trim(), createdAt: now, nodes: [
+        fe.FlowNode(id: 'start', type: 'start', text: 'Start', position: const fe.Point(0, 0), size: const fe.Size(120, 60)),
+        fe.FlowNode(id: 'end', type: 'end', text: 'End', position: const fe.Point(0, 200), size: const fe.Size(120, 60)),
+      ], edges: [
+        fe.FlowEdge(id: 'e1', sourceId: 'start', targetId: 'end'),
+      ]);
+    } else {
+      target = _open[targetId];
+      final store = _store;
+      if (target == null && store != null) {
+        final f = store.fileFor(targetId);
+        if (await f.exists()) {
+          final r = await store.read(f);
+          if (r is fe.Decoded) target = r.document;
+        }
+      }
+      if (target == null) {
+        if (mounted) _say('The linked flowchart was not found.');
+        return;
+      }
+    }
+    if (!mounted) return;
+    _parents.add(_Parent(_c.document, _savedFingerprint, _c.view));
+    _open[_c.document.id] = _c.document;
+    _loaded(target, savedFingerprint: '');
+  }
+
+  void _back() {
+    if (_parents.isEmpty) return;
+    _open[_c.document.id] = _c.document;
+    final p = _parents.removeLast();
+    _c.load(p.document, fit: false);
+    _c.view = p.view;
+    _savedFingerprint = p.savedFingerprint;
+    _dirtyFor = null;
+    setState(() {});
+  }
+
+  // ------------------------------------------------------------- other
 
   Future<void> _exportPng() async {
     final store = _store;
@@ -187,7 +290,7 @@ class _DemoHomeState extends State<DemoHome> {
     final r = fe.decodeFlowchart(text);
     switch (r) {
       case fe.Decoded(:final document):
-        if (await _confirmDiscard()) _loaded(document);
+        if (await _confirmDiscard()) _loadTop(document);
       case fe.Unsupported(:final formatVersion):
         _say('That JSON uses format version $formatVersion, which this app cannot read.');
       case fe.Malformed(:final problems):
@@ -196,42 +299,19 @@ class _DemoHomeState extends State<DemoHome> {
   }
 
   Future<void> _check() async {
-    final findings = fe.validateFlowchart(_c.document, registry: _c.registry, profile: fe.DiagramProfile.process);
-    final picked = await showDialog<fe.Diagnostic>(
+    await showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Diagram check'),
+        contentPadding: const EdgeInsets.only(top: 8),
         content: SizedBox(
-          width: 460,
-          child: findings.isEmpty
-              ? const Text('No problems found.')
-              : ListView(shrinkWrap: true, children: [
-                  for (final d in findings)
-                    ListTile(
-                      key: ValueKey('finding-${d.id}'),
-                      leading: Icon(switch (d.severity) {
-                        fe.Severity.error => Icons.error_outline,
-                        fe.Severity.warning => Icons.warning_amber_outlined,
-                        fe.Severity.info => Icons.info_outline,
-                      }),
-                      title: Text(d.message),
-                      subtitle: Text('${d.ruleId} · ${d.severity.name}'),
-                      onTap: () => Navigator.pop(c, d),
-                    ),
-                ]),
+          width: 480,
+          height: 420,
+          child: FlowchartDiagnosticsPanel(controller: _c, profile: fe.DiagramProfile.process, onSelected: () => Navigator.pop(c)),
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close'))],
       ),
     );
-    if (picked == null) return;
-    if (picked.nodeIds.isNotEmpty) {
-      _c.selectNodes(picked.nodeIds);
-      _c.centerOnSelection();
-    } else if (picked.edgeIds.isNotEmpty) {
-      _c.selectEdges(picked.edgeIds);
-      final p = _c.routeOf(picked.edgeIds.first);
-      if (p != null) _c.centerOn(p.bounds.rect);
-    }
   }
 
   void _sheet(String title, Widget child) {
@@ -243,6 +323,11 @@ class _DemoHomeState extends State<DemoHome> {
     );
   }
 
+  String get _title {
+    final names = [for (final p in _parents) p.document.title.isEmpty ? 'Untitled' : p.document.title, _c.document.title.isEmpty ? 'Untitled' : _c.document.title];
+    return names.join(' › ');
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, constraints) {
@@ -251,11 +336,17 @@ class _DemoHomeState extends State<DemoHome> {
         listenable: _c,
         builder: (context, _) => Scaffold(
           appBar: AppBar(
-            title: Text('${_c.document.title.isEmpty ? 'Untitled' : _c.document.title}${_dirty ? ' •' : ''}', overflow: TextOverflow.ellipsis),
+            leading: _parents.isEmpty ? null : IconButton(key: const ValueKey('act-back'), tooltip: 'Back to the parent process', icon: const Icon(Icons.arrow_back), onPressed: _back),
+            title: Text('$_title${_dirty ? ' •' : ''}', overflow: TextOverflow.ellipsis),
             actions: [
+              IconButton(key: const ValueKey('act-search'), tooltip: 'Search', icon: Icon(_searching ? Icons.search_off : Icons.search), onPressed: () {
+                setState(() => _searching = !_searching);
+                if (!_searching) _c.clearSearch();
+              }),
               if (wide) ...[
                 IconButton(key: const ValueKey('act-new'), tooltip: 'New', icon: const Icon(Icons.note_add_outlined), onPressed: _new),
-                IconButton(key: const ValueKey('act-open'), tooltip: 'Open', icon: const Icon(Icons.folder_open_outlined), onPressed: _open),
+                IconButton(key: const ValueKey('act-template'), tooltip: 'New from template', icon: const Icon(Icons.dashboard_customize_outlined), onPressed: _fromTemplate),
+                IconButton(key: const ValueKey('act-open'), tooltip: 'Open', icon: const Icon(Icons.folder_open_outlined), onPressed: _open_),
               ],
               IconButton(key: const ValueKey('act-save'), tooltip: 'Save', icon: const Icon(Icons.save_outlined), onPressed: _store == null ? null : _save),
               if (wide) ...[
@@ -269,12 +360,16 @@ class _DemoHomeState extends State<DemoHome> {
                   switch (v) {
                     case 'new':
                       unawaited(_new());
+                    case 'template':
+                      unawaited(_fromTemplate());
                     case 'open':
-                      unawaited(_open());
+                      unawaited(_open_());
                     case 'export':
                       unawaited(_exportPng());
                     case 'check':
                       unawaited(_check());
+                    case 'layout':
+                      unawaited(showFlowchartLayoutSheet(context, _c));
                     case 'sample':
                       unawaited(_sample());
                     case 'copy':
@@ -287,9 +382,11 @@ class _DemoHomeState extends State<DemoHome> {
                 },
                 itemBuilder: (_) => [
                   if (!wide) const PopupMenuItem(value: 'new', child: Text('New')),
+                  if (!wide) const PopupMenuItem(value: 'template', child: Text('New from template')),
                   if (!wide) const PopupMenuItem(value: 'open', child: Text('Open')),
                   if (!wide) const PopupMenuItem(value: 'export', child: Text('Export PNG')),
                   if (!wide) const PopupMenuItem(value: 'check', child: Text('Check diagram')),
+                  if (!wide) const PopupMenuItem(value: 'layout', child: Text('Auto layout')),
                   const PopupMenuItem(value: 'sample', child: Text('Load sample')),
                   const PopupMenuItem(value: 'copy', child: Text('Copy as JSON')),
                   const PopupMenuItem(value: 'paste', child: Text('Paste JSON')),
@@ -297,6 +394,15 @@ class _DemoHomeState extends State<DemoHome> {
                 ],
               ),
             ],
+            bottom: _searching
+                ? PreferredSize(
+                    preferredSize: const Size.fromHeight(60),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                      child: FlowchartSearchBar(controller: _c, onClose: () => setState(() => _searching = false)),
+                    ),
+                  )
+                : null,
           ),
           body: wide
               ? Row(children: [
@@ -306,13 +412,13 @@ class _DemoHomeState extends State<DemoHome> {
                     child: Column(children: [
                       Align(alignment: Alignment.centerLeft, child: FlowchartToolbar(controller: _c)),
                       const Divider(height: 1),
-                      Expanded(child: FlowchartCanvas(controller: _c)),
+                      Expanded(child: _canvasWithMap(showMap: true)),
                     ]),
                   ),
                   const VerticalDivider(width: 1),
                   SizedBox(width: 290, child: FlowchartPropertiesPanel(controller: _c)),
                 ])
-              : FlowchartCanvas(controller: _c),
+              : _canvasWithMap(showMap: false),
           bottomNavigationBar: wide
               ? null
               : SafeArea(
@@ -326,4 +432,9 @@ class _DemoHomeState extends State<DemoHome> {
       );
     });
   }
+
+  Widget _canvasWithMap({required bool showMap}) => Stack(children: [
+        Positioned.fill(child: FlowchartCanvas(controller: _c)),
+        if (showMap) Positioned(right: 12, bottom: 12, child: FlowchartMiniMap(controller: _c)),
+      ]);
 }
