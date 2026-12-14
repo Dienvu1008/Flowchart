@@ -1,0 +1,131 @@
+# Phase F3: Flutter editor core (milestone report)
+
+- Packages: `packages/flowchart_flutter` 0.1.0 (new), `packages/flowchart_engine` (basic routing and `rollbackTransaction` added), `apps/flowchart_demo` (new).
+- Toolchain: Flutter 3.47.2, Dart 3.13.2. Host: Windows 11, 16 GB RAM, 12 cores.
+- Android device: Samsung Galaxy Note10+ (SM-N975F), Android 12 (API 31), arm64, 1440x3040 px; density override 640, so Flutter sees 360x745 logical px at device pixel ratio 4.0. Connected over wireless debugging.
+
+## Scope completed
+
+| Brief item (F3) | Where | Notes |
+|---|---|---|
+| Canvas, pan, zoom | `canvas.dart`, `view_transform.dart` | Mouse wheel at cursor, middle button and Space + drag, trackpad pinch/pan, one-finger pan, two-finger pinch. Document coordinates are the source of truth; a test changes zoom and pan and checks the saved JSON is unchanged. |
+| Node rendering | `painters.dart`, `shapes.dart` | All 13 built-in shapes; semantic type and shape stay separate; custom shapes via `ShapeRegistry.withShape`. |
+| Edge rendering | `painters.dart`, engine `route/routing.dart` | Straight, elbow, curved; waypoints; arrowheads per direction; dashed and dotted lines; labels; parallel edges spaced; self loops. |
+| Port rendering | overlay painter | Ports shown on hover and on selected nodes. |
+| Selection | controller, canvas | Tap, Shift/Ctrl add and toggle, rectangle (mouse drag; long press then drag on touch), select all, Tab navigation. |
+| Drag and drop | canvas, palette | Move nodes and groups (one undo step per drag, snapping, Escape cancels); palette drag onto canvas. |
+| Resize | controller, canvas | Corner handles, minimum size, opposite corner fixed, one undo step. |
+| Inline editing | `NodeTextEditor` | Double tap/click, F2 or Enter; multi-line; Ctrl/Cmd+Enter or tap outside saves; Escape discards; canvas shortcuts inactive while typing. |
+| Connection creation | controller, canvas | Drag from a port; drop on a node (router picks the port) or on a port (both recorded); invalid targets refused; one undo step. |
+| Basic routing | engine `BasicRouter` | See limits. |
+| Keyboard | canvas | Shortcut list in `packages/flowchart_flutter/README.md`; Ctrl and Cmd both work. |
+| Touch | canvas, hit test | Larger touch targets; long press menu; pinch cancels a drag; node body wins over nearby ports when small on screen. |
+| Undo/redo UI | toolbar, shortcuts | |
+| Context menus | `context_menu.dart` | Right click and long press; host can replace it. |
+| Properties panel | `properties_panel.dart` | Node text, note, type, shape, fill; edge label, condition, connector, arrows, line; group and document title; commits on focus loss (one undo step per edit). |
+| Basic export | `export.dart` | PNG from the model with the same painter (not a screenshot), light or dark export theme, transparent option, size capped at 16,000 px. |
+| Standalone demo | `apps/flowchart_demo` | Save/open canonical JSON files (atomic write; newer-version and damaged files listed but not opened or overwritten), PNG export, JSON copy/paste, diagram check with click-to-focus, light/dark, wide and narrow layouts. |
+| Localization, RTL, accessibility | `strings.dart`, semantics | All strings replaceable; canvas works inside RTL; visible nodes announced with type, text and selected state; toolbar buttons labelled; 48 px touch targets checked by tests. |
+
+## Tests executed
+
+| Suite | Result |
+|---|---|
+| `flowchart_engine`: `dart analyze --fatal-infos`, `dart test` | no issues; **116 passed** (97 from F2 + 18 routing + 1 rollback) |
+| `tools/check_engine_purity.dart` | OK |
+| `flowchart_flutter`: `flutter analyze`, `flutter test` | no issues; **126 passed** (unit 40, canvas 62, widgets 22, strings 2) |
+| `flowchart_demo`: `flutter analyze`, `flutter test` | no issues; **15 passed** |
+| Integration tests on **Windows** (`integration_test/editor_test.dart -d windows`) | **8 of 8 passed** (the narrow-screen sheet test returns early on the wide layout and checks nothing there) |
+| Integration tests on **Android** (Note10+, debug build) | **9 of 9 passed** in the last full run, which still included the performance test. Since then the text-editing test only narrowed its text-field finder (needed for the wide Windows layout); that version has run on Windows, not yet on Android |
+
+Problems found by running on the device, not by host tests:
+
+1. **Small selected nodes could not be moved or edited by touch.** At the fitted zoom (0.36) a node is about 50x25 px, smaller than the 20 px port targets around it, so a finger in the middle grabbed a port. Fixed: inside a node a port or handle wins only when it is closer than the node's center. Regression test added. Both failing device tests then passed.
+2. **Zoomed-out panning was slow** (see below). Fixed with the overview rendering.
+3. **The demo re-encoded the whole document on every frame** to show its "unsaved" dot, because it listened to view changes too. Fixed by computing it once per document, and not during a drag.
+4. On Windows a test assumed a single text field; the wide layout has more. Test corrected.
+
+## Performance (profile builds, 1,000 nodes, 999 edges)
+
+Late frame = UI or raster thread over 16.7 ms (60 Hz budget). Commands: `flutter drive --profile ... perf_test.dart`.
+
+| Device, scenario | UI ms p50 / p90 / p99 | Raster ms p50 / p90 / p99 | Late frames |
+|---|---|---|---|
+| Note10+, whole diagram, pan + zoom, before optimization | 49.9 / 68.8 / 87.5 | 60.9 / 71.3 / 91.3 | 195 of 195 |
+| Note10+, same, after overview rendering | 31.5 / 37.5 / 55.0 | 9.8 / 13.3 / 26.3 | (old metric) |
+| Note10+, same, after the demo fix | 10.2 / 12.0 / 20.5 | 10.0 / 14.8 / 29.6 | 19 of 242 |
+| Note10+, actual size, finger on a node (a node drag) | 0.5 / 35.4 / 41.8 | 7.1 / 10.1 / 12.7 | 35 of 182 |
+| Windows, whole diagram, pan + zoom | 3.2 / 6.9 / 10.0 | 2.2 / 4.2 / 7.7 | 0 of 242 |
+| Windows, actual size, pan | 0.3 / 4.6 / 9.6 | 1.9 / 4.1 / 7.0 | 0 of 181 |
+| Windows, actual size, node drag | 0.2 / 4.5 / 11.6 | 2.3 / 4.0 / 8.2 | 1 of 184 |
+
+Breakdown of one frame's painting at actual size, measured on the device: scene 3.56 ms, overlay 0.07 ms, semantics 0.05 ms, route lookups 0.33 ms (Windows: 0.46 / 0.01 / 0.01 / 0.09).
+
+Reading and limits of this evidence:
+- The Android row "actual size, finger on a node" was intended as a pan but measured a node drag, and was taken **before** the fix for finding 3. The corrected Android run (pan and drag measured separately, with the fix) **was interrupted** when the wireless debugging connection stopped responding. It must be repeated before Android performance is claimed for editing large diagrams.
+- Semantics were enabled during the device runs (reported by the test), so the numbers include accessibility work.
+- The pointer events are synthesized by the test driver. They exercise the real engine, renderer and text input, but not a person's fingers.
+- One device, one run per row. Debug-build numbers (about 140 ms per frame) are not used.
+
+## Architecture decisions in this phase
+
+- Routing geometry lives in the engine (pure Dart, tested without Flutter); the Flutter package only draws it. Routes are cached per edge and recomputed only when the edge, its nodes or its parallel group change.
+- The controller owns view state; the document changes only through engine operations. Gestures run inside engine transactions, so a drag or resize is one undo step and Escape rolls it back with no history (`FlowchartEditor.rollbackTransaction`, added to the engine).
+- One painter draws the screen and exports, so exports match the screen without screenshots.
+- Overview rendering below 30 % zoom, justified by the measurement above (raster 61 ms to 10 ms).
+- Hit-test sizes are screen pixels divided by zoom, larger for touch; node body beats nearby ports inside the node.
+
+## Known limitations
+
+Listed in `packages/flowchart_flutter/README.md` (no obstacle-aware routing, no on-canvas waypoint or edge-label editing, no mini-map, no alignment guides, lanes not drawn yet, corner-only resize, plain text styles, edges not announced to screen readers) and the engine README.
+
+## Remaining risks
+
+1. Android editing performance on large diagrams is unverified after the fix (see above).
+2. Wireless debugging dropped during long runs; a cable would make device runs reliable.
+3. Gradle's template memory settings froze the host twice; the demo now caps Gradle at 2 GB. LifeFlow's own Android build may need the same care.
+4. Touch use by a person (accidental pans, IME behavior with Vietnamese input, long-press timing) has not been tried by hand; see the checklist.
+
+## Verification checklists
+
+### Windows (evidence: integration tests and widget tests above)
+
+| Check | Status |
+|---|---|
+| App builds and runs (debug and profile) | verified |
+| Mouse: select, move, resize, connect, rectangle select, wheel zoom, middle/Space pan, right-click menu | verified by widget tests; move, connect, menu and export also by integration test on Windows |
+| Keyboard shortcuts | verified by widget tests |
+| Wide layout: palette, toolbar, canvas, properties | verified (demo widget tests; integration run on Windows) |
+| PNG export | verified on Windows |
+| Frame times with 1,000 nodes | verified, 0-1 late frames |
+| High-DPI rendering | widget test at device pixel ratio 2; not checked on a real high-DPI monitor |
+| Checked by a person | not done |
+
+### Android (evidence: integration tests on the Note10+)
+
+| Check | Status |
+|---|---|
+| App builds, installs and runs (debug and profile) | verified |
+| Tap select, drag move, undo | verified (after fix 1) |
+| One-finger pan, two-finger pinch zoom, document unchanged | verified |
+| Double tap edit with the text input path, save on tap outside, one undo step | verified (after fix 1) |
+| Drag from a port to connect | verified |
+| Long press menu and its action | verified |
+| Narrow layout, shapes sheet adds a node | verified |
+| PNG export on device | verified |
+| Overview pan + zoom with 1,000 nodes | verified, 19 of 242 late frames |
+| Editing (drag) performance with 1,000 nodes after the fix | **not verified** (run interrupted) |
+| On-screen keyboard with Vietnamese input, by hand | **not verified** |
+| Checked by a person | **not done** |
+
+## Exit gate (F3)
+
+| Criterion | Status |
+|---|---|
+| Widget tests for the F3 items of brief 13.2 | met (rendering, editing, connection, ports, dragging, resizing, multi-select, shortcuts, touch, pan/zoom, hit testing, rerouting on move, undo/redo, properties, responsive, export) |
+| Demo runs on Windows and Android with recorded results | met |
+| Zoom does not change the document | met (tests) |
+| Android gestures verified on a device | met for the listed gestures (synthesized input); hand testing open |
+| Android large-diagram editing performance | **open** |
+
+F3 is complete except the open Android performance re-run and hand testing.

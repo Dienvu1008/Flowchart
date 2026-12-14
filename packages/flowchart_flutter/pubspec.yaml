@@ -1,0 +1,19 @@
+name: flowchart_flutter
+description: >-
+  Interactive Flutter flowchart editor widgets built on flowchart_engine:
+  canvas, node and connector rendering, selection, editing, keyboard and touch
+  input, palette, toolbar, properties panel and PNG export. No host app code.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flowchart_engine:
+    path: ../flowchart_engine
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0

@@ -1,6 +1,6 @@
 # flowchart_engine
 
-Pure Dart engine for flowcharts: a directed graph model, edit operations with exact undo/redo, validation and process diagnostics, a deterministic JSON format, search, and interchange contracts. No Flutter, storage or host dependency (ADR-0002). Layout and connector routing arrive in phase F4; the Flutter editor is `flowchart_flutter` (F3).
+Pure Dart engine for flowcharts: a directed graph model, edit operations with exact undo/redo, validation and process diagnostics, a deterministic JSON format, search, and interchange contracts. No Flutter, storage or host dependency (ADR-0002). Basic connector routing (straight, elbow, curved, waypoints, parallel spacing, self loops) is included; obstacle-aware routing and automatic layout arrive in phase F4. The Flutter editor is `flowchart_flutter`.
 
 ## Quick start
 
@@ -39,6 +39,7 @@ final findings = validateFlowchart(editor.document, profile: DiagramProfile.proc
 | Structural errors, process warnings, profiles | `validateFlowchart`, `DiagramProfile`, `Diagnostic` |
 | Canonical JSON, versions, migrations | `encodeFlowchart`, `decodeFlowchart`, `CodecOptions` |
 | Search | `searchFlowchart` |
+| Port positions, connector geometry, path measurement | `portPoint`, `resolveEnds`, `BasicRouter`, `RoutedPath` |
 | Import/export contracts with loss reports | `FlowchartImporter`, `FlowchartExporter`, `LossItem` |
 
 ## Guarantees
@@ -64,7 +65,7 @@ dart run ../../tools/check_engine_purity.dart       # from repo root: dart run t
 
 ## Known limits (F2)
 
-- No layout or routing yet (F4). `RouteMode` and `waypoints` are stored but not interpreted.
+- No automatic layout yet (F4). `BasicRouter` ignores unrelated nodes, so a connector can cross one; `orthogonal` is drawn like `elbow` until F4.
 - Search matches by code unit with platform case folding; it does not normalize accents. Hosts that need that should normalize text first.
 - Diagnostics `I001` to `I003` (crossings, long connectors, density) need routing and are not implemented.
 - Draw order follows id order; there is no z-order field in format version 1.

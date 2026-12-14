@@ -5,3 +5,13 @@ pubspec.lock
 
 test_run.log
 bench.exe
+
+# Local run logs and status markers (not deleted: kept for inspection)
+*.log
+*.done
+*_logcat.txt
+a11y.txt
+android_devices.txt
+.vscode/
+
+*.done2

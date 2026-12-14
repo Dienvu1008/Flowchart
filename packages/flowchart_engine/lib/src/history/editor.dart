@@ -29,6 +29,7 @@ class FlowchartEditor {
   final List<FlowOp> _txUndo = [];
   final List<FlowOp> _txRedo = [];
   String _txLabel = '';
+  FlowchartDocument? _txStart;
 
   FlowchartDocument get document => _document;
   bool get canUndo => _undo.isNotEmpty && _depth == 0;
@@ -64,6 +65,7 @@ class FlowchartEditor {
       _txUndo.clear();
       _txRedo.clear();
       _txLabel = label;
+      _txStart = _document;
     }
     _depth++;
   }
@@ -78,6 +80,17 @@ class FlowchartEditor {
     }
   }
 
+  /// Abandons every open transaction: the document returns to what it was
+  /// when the outermost one began, and no history entry is made. Used to
+  /// cancel a drag. Does nothing when no transaction is open.
+  void rollbackTransaction() {
+    if (_depth == 0) return;
+    _document = _txStart ?? _document;
+    _depth = 0;
+    _txUndo.clear();
+    _txRedo.clear();
+    _txStart = null;
+  }
   /// Runs [body] as one undo step. If it throws, everything it applied is
   /// rolled back and the error is rethrown.
   T transaction<T>(String label, T Function() body) {

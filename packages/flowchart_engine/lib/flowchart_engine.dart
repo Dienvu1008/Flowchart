@@ -14,6 +14,7 @@ export 'src/model/port.dart';
 export 'src/model/style.dart' hide keep, Keep;
 export 'src/ops/commands.dart';
 export 'src/ops/operations.dart';
+export 'src/route/routing.dart';
 export 'src/search/search.dart';
 export 'src/types/registry.dart';
 export 'src/util/ids.dart';

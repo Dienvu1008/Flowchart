@@ -1,0 +1,22 @@
+name: flowchart_demo
+description: Standalone demo of flowchart_engine and flowchart_flutter. Does not depend on LifeFlow.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flowchart_engine:
+    path: ../../packages/flowchart_engine
+  flowchart_flutter:
+    path: ../../packages/flowchart_flutter
+  path_provider: ^2.1.5
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true

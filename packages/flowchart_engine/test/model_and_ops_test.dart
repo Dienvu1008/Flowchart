@@ -303,6 +303,20 @@ void main() {
       expect(ed.canUndo, isFalse);
     });
 
+    test('rollbackTransaction cancels an open transaction without history', () {
+      final ed = FlowchartEditor(loopDoc());
+      final before = ed.document;
+      ed.beginTransaction('Drag');
+      ed.apply(PutNode(node('z', 'process', 0, 0)));
+      ed.apply(RemoveNodes(['s']));
+      expect(ed.document, isNot(before));
+      ed.rollbackTransaction();
+      expect(ed.document, before);
+      expect(ed.inTransaction, isFalse);
+      expect(ed.canUndo, isFalse);
+      ed.rollbackTransaction(); // no-op when nothing is open
+      expect(ed.document, before);
+    });
     test('a transaction that throws rolls back', () {
       final ed = FlowchartEditor(loopDoc());
       expect(
