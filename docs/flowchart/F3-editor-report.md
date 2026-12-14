@@ -36,7 +36,7 @@
 | `flowchart_flutter`: `flutter analyze`, `flutter test` | no issues; **126 passed** (unit 40, canvas 62, widgets 22, strings 2) |
 | `flowchart_demo`: `flutter analyze`, `flutter test` | no issues; **15 passed** |
 | Integration tests on **Windows** (`integration_test/editor_test.dart -d windows`) | **8 of 8 passed** (the narrow-screen sheet test returns early on the wide layout and checks nothing there) |
-| Integration tests on **Android** (Note10+, debug build) | **9 of 9 passed** in the last full run, which still included the performance test. Since then the text-editing test only narrowed its text-field finder (needed for the wide Windows layout); that version has run on Windows, not yet on Android |
+| Integration tests on **Android** (Note10+, debug build) | **8 of 8 passed** (final version of editor_test.dart); performance test run separately in profile mode, passed |
 
 Problems found by running on the device, not by host tests:
 
@@ -54,7 +54,10 @@ Late frame = UI or raster thread over 16.7 ms (60 Hz budget). Commands: `flutter
 | Note10+, whole diagram, pan + zoom, before optimization | 49.9 / 68.8 / 87.5 | 60.9 / 71.3 / 91.3 | 195 of 195 |
 | Note10+, same, after overview rendering | 31.5 / 37.5 / 55.0 | 9.8 / 13.3 / 26.3 | (old metric) |
 | Note10+, same, after the demo fix | 10.2 / 12.0 / 20.5 | 10.0 / 14.8 / 29.6 | 19 of 242 |
-| Note10+, actual size, finger on a node (a node drag) | 0.5 / 35.4 / 41.8 | 7.1 / 10.1 / 12.7 | 35 of 182 |
+| Note10+, actual size, finger on a node (a node drag), before the demo fix | 0.5 / 35.4 / 41.8 | 7.1 / 10.1 / 12.7 | 35 of 182 |
+| Note10+, re-run after all fixes: whole diagram, pan + zoom | 9.3 / 12.5 / 22.7 | 9.5 / 14.4 / 30.8 | 22 of 240 |
+| Note10+, re-run: actual size, pan | 0.6 / 9.4 / 18.3 | 7.7 / 10.7 / 17.4 | 6 of 181 |
+| Note10+, re-run: actual size, node drag | 0.5 / 11.0 / 13.2 | 8.1 / 11.1 / 16.7 | 3 of 184 |
 | Windows, whole diagram, pan + zoom | 3.2 / 6.9 / 10.0 | 2.2 / 4.2 / 7.7 | 0 of 242 |
 | Windows, actual size, pan | 0.3 / 4.6 / 9.6 | 1.9 / 4.1 / 7.0 | 0 of 181 |
 | Windows, actual size, node drag | 0.2 / 4.5 / 11.6 | 2.3 / 4.0 / 8.2 | 1 of 184 |
@@ -62,7 +65,7 @@ Late frame = UI or raster thread over 16.7 ms (60 Hz budget). Commands: `flutter
 Breakdown of one frame's painting at actual size, measured on the device: scene 3.56 ms, overlay 0.07 ms, semantics 0.05 ms, route lookups 0.33 ms (Windows: 0.46 / 0.01 / 0.01 / 0.09).
 
 Reading and limits of this evidence:
-- The Android row "actual size, finger on a node" was intended as a pan but measured a node drag, and was taken **before** the fix for finding 3. The corrected Android run (pan and drag measured separately, with the fix) **was interrupted** when the wireless debugging connection stopped responding. It must be repeated before Android performance is claimed for editing large diagrams.
+- The first Android "actual size" row was intended as a pan but measured a node drag, before the fix for finding 3. The corrected run (pan and drag measured separately) was first interrupted when the phone's screen turned off and wireless debugging stopped responding; it was repeated with the screen kept awake and is the "re-run" rows.
 - Semantics were enabled during the device runs (reported by the test), so the numbers include accessibility work.
 - The pointer events are synthesized by the test driver. They exercise the real engine, renderer and text input, but not a person's fingers.
 - One device, one run per row. Debug-build numbers (about 140 ms per frame) are not used.
@@ -81,7 +84,7 @@ Listed in `packages/flowchart_flutter/README.md` (no obstacle-aware routing, no 
 
 ## Remaining risks
 
-1. Android editing performance on large diagrams is unverified after the fix (see above).
+1. Overview pan and zoom on the phone still has 22 of 240 late frames (p99 raster 31 ms); acceptable for now, to be revisited with the F4 rendering work.
 2. Wireless debugging dropped during long runs; a cable would make device runs reliable.
 3. Gradle's template memory settings froze the host twice; the demo now caps Gradle at 2 GB. LifeFlow's own Android build may need the same care.
 4. Touch use by a person (accidental pans, IME behavior with Vietnamese input, long-press timing) has not been tried by hand; see the checklist.
@@ -114,7 +117,7 @@ Listed in `packages/flowchart_flutter/README.md` (no obstacle-aware routing, no 
 | Narrow layout, shapes sheet adds a node | verified |
 | PNG export on device | verified |
 | Overview pan + zoom with 1,000 nodes | verified, 19 of 242 late frames |
-| Editing (drag) performance with 1,000 nodes after the fix | **not verified** (run interrupted) |
+| Pan and node-drag performance with 1,000 nodes at actual size | verified, 6 of 181 and 3 of 184 late frames |
 | On-screen keyboard with Vietnamese input, by hand | **not verified** |
 | Checked by a person | **not done** |
 
@@ -126,6 +129,6 @@ Listed in `packages/flowchart_flutter/README.md` (no obstacle-aware routing, no 
 | Demo runs on Windows and Android with recorded results | met |
 | Zoom does not change the document | met (tests) |
 | Android gestures verified on a device | met for the listed gestures (synthesized input); hand testing open |
-| Android large-diagram editing performance | **open** |
+| Android large-diagram editing performance | met (re-run) |
 
-F3 is complete except the open Android performance re-run and hand testing.
+F3 is complete except hand testing by a person. A debug build of the demo was installed on the Note10+ for the owner to try; feedback goes into the Android checklist.
