@@ -300,6 +300,12 @@ void main() {
       final errors = fe.validateFlowchart(d).where((x) => x.isError);
       expect(errors, isEmpty);
       expect(d.groups, isNotEmpty);
+      // Every node drawn inside the group frame belongs to the group, so moving the group moves them.
+      final frame = d.groups['g1']!.bounds;
+      for (final n in d.nodes.values) {
+        final inside = frame.contains(n.bounds.topLeft) && frame.contains(fe.Point(n.bounds.right, n.bounds.bottom));
+        expect(n.groupId == 'g1', inside, reason: n.id);
+      }
       expect(d.nodes.values.any((n) => n.type == 'annotation'), isTrue);
       expect(fe.FlowGraph(d).hasCycle, isTrue);
       expect(fe.decodeFlowchart(fe.encodeFlowchart(d)), isA<fe.Decoded>());

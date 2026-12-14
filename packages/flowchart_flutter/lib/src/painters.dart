@@ -281,10 +281,13 @@ class FlowchartScenePainter extends CustomPainter {
 /// selection rectangle. Kept separate so it can repaint without relaying
 /// out text.
 class FlowchartOverlayPainter extends CustomPainter {
-  FlowchartOverlayPainter({required this.controller, required this.theme, this.touch = false});
+  FlowchartOverlayPainter({required this.controller, required this.theme, this.touch = false, this.showMoveHandle = true});
 
   final FlowchartController controller;
   final FlowchartThemeData theme;
+
+  /// Draw the move button of a selected group (off for read-only canvases).
+  final bool showMoveHandle;
 
   /// Draw larger handles and ports for finger input.
   final bool touch;
@@ -375,6 +378,37 @@ class FlowchartOverlayPainter extends CustomPainter {
       }
       final tn = draft.targetNodeId == null ? null : doc.nodes[draft.targetNodeId!];
       if (tn != null) canvas.drawPath(controller.shapes.of(controller.registry.shapeOf(tn)).outline(tn.bounds.rect), stroke(3));
+    }
+
+    // Move button of a selected group: a circle with four arrows, joined to
+    // the selection by a short line.
+    final metrics = touch ? const HitMetrics.touch() : const HitMetrics();
+    final mh = showMoveHandle ? moveHandlePosition(controller, metrics) : null;
+    final selBox = mh == null ? null : controller.selectionBounds();
+    if (mh != null && selBox != null) {
+      final r = metrics.moveHandleRadius / s;
+      final edgeY = mh.dy < selBox.top ? selBox.top : selBox.bottom;
+      canvas.drawLine(ui.Offset(mh.dx, edgeY), ui.Offset(mh.dx, mh.dy + (mh.dy < edgeY ? r : -r)), stroke(1.5, 0.7));
+      final hovered = h is HitMoveHandle;
+      canvas.drawCircle(mh, r, ui.Paint()..color = sel.withValues(alpha: hovered ? 1 : 0.9));
+      final arrow = ui.Paint()
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 2 / s
+        ..strokeCap = ui.StrokeCap.round
+        ..strokeJoin = ui.StrokeJoin.round
+        ..color = theme.handleFill;
+      final len = r * 0.62, head = r * 0.24;
+      for (final d in const [ui.Offset(0, -1), ui.Offset(1, 0), ui.Offset(0, 1), ui.Offset(-1, 0)]) {
+        final tip = mh + d * len;
+        final side = ui.Offset(-d.dy, d.dx);
+        canvas.drawLine(mh, tip, arrow);
+        canvas.drawPath(
+            ui.Path()
+              ..moveTo(tip.dx - d.dx * head + side.dx * head, tip.dy - d.dy * head + side.dy * head)
+              ..lineTo(tip.dx, tip.dy)
+              ..lineTo(tip.dx - d.dx * head - side.dx * head, tip.dy - d.dy * head - side.dy * head),
+            arrow);
+      }
     }
 
     // Selection rectangle.

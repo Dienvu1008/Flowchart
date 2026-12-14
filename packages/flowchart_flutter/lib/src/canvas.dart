@@ -152,7 +152,7 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
 
   Hit _hit(Offset local, {bool? touch}) {
     final t = touch ?? _touch;
-    return hitTest(c, c.view.toDocument(local), metrics: t ? const HitMetrics.touch() : const HitMetrics(), allNodePorts: _mode == _Mode.connecting);
+    return hitTest(c, c.view.toDocument(local), metrics: t ? const HitMetrics.touch() : const HitMetrics(), allNodePorts: _mode == _Mode.connecting, moveHandle: !widget.readOnly);
   }
 
   Offset _toGlobal(Offset local) => (context.findRenderObject()! as RenderBox).localToGlobal(local);
@@ -302,6 +302,9 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
       return;
     }
     switch (h) {
+      case HitMoveHandle():
+        c.beginMove();
+        _mode = c.isMoving ? _Mode.moving : _Mode.panning;
       case HitHandle(:final nodeId, :final handle):
         c.beginResize(nodeId, handle);
         _mode = _Mode.resizing;
@@ -419,8 +422,17 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
         c.selectNodes([nodeId]);
       case HitHandle(:final nodeId):
         c.selectNodes([nodeId]);
+      case HitMoveHandle():
+        break;
       case HitNone():
-        if (!_additive) c.clearSelection();
+        // An empty spot inside a group selects the group (its move button
+        // then appears); elsewhere a tap clears the selection.
+        final g = groupAt(c, c.view.toDocument(local));
+        if (g != null) {
+          _additive ? c.toggleGroup(g) : c.selectGroups([g]);
+        } else if (!_additive) {
+          c.clearSelection();
+        }
     }
   }
 
@@ -428,7 +440,7 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
     if (e.kind != PointerDeviceKind.mouse) return;
     _touch = false;
     if (_mode != _Mode.idle) return;
-    c.setHover(hitTest(c, c.view.toDocument(e.localPosition)));
+    c.setHover(hitTest(c, c.view.toDocument(e.localPosition), moveHandle: !widget.readOnly));
   }
 
   void _onExit(PointerExitEvent e) {
@@ -581,6 +593,7 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
           HandleKind.left || HandleKind.right => SystemMouseCursors.resizeLeftRight,
         },
       HitPort() => SystemMouseCursors.precise,
+      HitMoveHandle() => SystemMouseCursors.move,
       HitNode() => SystemMouseCursors.grab,
       HitEdge() || HitGroup() => SystemMouseCursors.click,
       HitNone() => SystemMouseCursors.basic,
@@ -629,7 +642,7 @@ class _FlowchartCanvasState extends State<FlowchartCanvas> {
                             child: CustomPaint(
                               size: Size.infinite,
                               painter: FlowchartScenePainter(controller: c, theme: theme, textCache: _text, showGrid: widget.showGrid, textDirection: Directionality.of(context), overviewCache: _overview),
-                              foregroundPainter: FlowchartOverlayPainter(controller: c, theme: theme, touch: _touch),
+                              foregroundPainter: FlowchartOverlayPainter(controller: c, theme: theme, touch: _touch, showMoveHandle: !widget.readOnly),
                             ),
                           ),
                         ),

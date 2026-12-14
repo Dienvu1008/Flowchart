@@ -21,11 +21,11 @@ fe.FlowchartDocument sampleDocument({String id = 'sample-order', DateTime? now})
     nodes: [
       n('start', 'start', 280, 0, 'Order received'),
       n('stock', 'decision', 260, 120, 'In stock?'),
-      n('pay', 'process', 40, 280, 'Take payment'),
+      n('pay', 'process', 40, 280, 'Take payment', group: 'g1'),
       n('back', 'process', 500, 280, 'Order from supplier'),
-      n('ship', 'process', 40, 420, 'Ship order'),
+      n('ship', 'process', 40, 420, 'Ship order', group: 'g1'),
       n('db', 'database', 300, 400, 'Orders'),
-      n('done', 'end', 60, 560, 'Done'),
+      n('done', 'end', 60, 560, 'Done', group: 'g1'),
       n('note', 'annotation', 540, 60, 'Stock is checked against the warehouse system.', w: 200, h: 90),
     ],
     edges: [

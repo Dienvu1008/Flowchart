@@ -49,6 +49,13 @@ class HitPort extends Hit {
   String get key => '$nodeId/$portId';
 }
 
+/// The move button shown next to the selection.
+class HitMoveHandle extends Hit {
+  const HitMoveHandle();
+  @override
+  String get key => 'move';
+}
+
 class HitHandle extends Hit {
   const HitHandle(this.nodeId, this.handle);
   final String nodeId;
@@ -59,10 +66,10 @@ class HitHandle extends Hit {
 
 /// Size of the corner/edge resize handles and ports, in screen pixels.
 class HitMetrics {
-  const HitMetrics({this.handleRadius = 6, this.portRadius = 8, this.edgeSlop = 6, this.groupHeader = 26, this.wholeBox = false});
+  const HitMetrics({this.handleRadius = 6, this.portRadius = 8, this.edgeSlop = 6, this.groupHeader = 26, this.wholeBox = false, this.moveHandleRadius = 13, this.moveHandleGap = 30});
 
   /// Touch input gets larger targets (about 48 px across).
-  const HitMetrics.touch({this.handleRadius = 14, this.portRadius = 20, this.edgeSlop = 16, this.groupHeader = 40, this.wholeBox = true});
+  const HitMetrics.touch({this.handleRadius = 14, this.portRadius = 20, this.edgeSlop = 16, this.groupHeader = 40, this.wholeBox = true, this.moveHandleRadius = 22, this.moveHandleGap = 46});
 
   final double handleRadius;
   final double portRadius;
@@ -71,6 +78,11 @@ class HitMetrics {
 
   /// A node counts as hit anywhere in its box, not only inside its outline.
   final bool wholeBox;
+
+  /// Radius of the move button and its distance from the selection, in
+  /// screen pixels. The gap keeps the button clear of the top port's target.
+  final double moveHandleRadius;
+  final double moveHandleGap;
 }
 
 /// Positions of the resize handles of [r]: the four corners. The middle of
@@ -82,6 +94,22 @@ Map<HandleKind, Offset> handlePositions(Rect r) => {
       HandleKind.bottomRight: r.bottomRight,
       HandleKind.bottomLeft: r.bottomLeft,
     };
+
+/// Document position of the move button shown when a group is selected:
+/// centered above the selection, clear of the frame and of any port near it;
+/// below the selection when above would be off screen. Nodes do not get the
+/// button (dragging a node's body moves it). Null when no group is selected
+/// or a gesture or text edit is in progress.
+Offset? moveHandlePosition(FlowchartController c, HitMetrics m) {
+  if (c.editingNodeId != null || c.isMoving || c.isResizing || c.draft != null) return null;
+  if (c.selectedGroupIds.isEmpty) return null;
+  final b = c.selectionBounds();
+  if (b == null) return null;
+  final gap = m.moveHandleGap / c.view.scale;
+  var y = b.top - gap;
+  if (c.view.toScreen(Offset(b.center.dx, y)).dy < m.moveHandleRadius + 4) y = b.bottom + gap;
+  return Offset(b.center.dx, y);
+}
 /// Nodes whose ports are shown and can be grabbed: the selected ones and
 /// the hovered one.
 Set<String> portNodes(FlowchartController c) {
@@ -97,9 +125,14 @@ Set<String> portNodes(FlowchartController c) {
 /// resize handle, port, node, edge, group. Sizes in [metrics] are screen
 /// pixels and are divided by the zoom, so targets keep the same size on
 /// screen at any zoom.
-Hit hitTest(FlowchartController c, Offset docPoint, {HitMetrics metrics = const HitMetrics(), bool includePorts = true, bool allNodePorts = false}) {
+Hit hitTest(FlowchartController c, Offset docPoint, {HitMetrics metrics = const HitMetrics(), bool includePorts = true, bool allNodePorts = false, bool moveHandle = true}) {
   final scale = c.view.scale;
   final doc = c.document;
+
+  if (moveHandle) {
+    final m = moveHandlePosition(c, metrics);
+    if (m != null && (m - docPoint).distance <= metrics.moveHandleRadius / scale) return const HitMoveHandle();
+  }
 
   final single = c.singleSelectedNode;
   if (single != null && c.editingNodeId == null) {
@@ -179,3 +212,18 @@ Hit hitTest(FlowchartController c, Offset docPoint, {HitMetrics metrics = const 
 /// out on a phone), the touch targets of its ports cover the whole node;
 /// without this rule a finger in the middle could never move or edit it.
 bool _beatsBody(Rect box, Offset p, double distanceToTarget) => !box.contains(p) || distanceToTarget < (box.center - p).distance;
+
+/// The innermost group whose frame contains [docPoint], or null. Used to
+/// select a group by tapping an empty spot inside it.
+String? groupAt(FlowchartController c, Offset docPoint) {
+  String? best;
+  var bestArea = double.infinity;
+  for (final g in c.document.groupsSorted) {
+    final r = g.bounds.rect;
+    if (r.contains(docPoint) && r.width * r.height < bestArea) {
+      best = g.id;
+      bestArea = r.width * r.height;
+    }
+  }
+  return best;
+}

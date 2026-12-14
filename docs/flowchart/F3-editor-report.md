@@ -33,7 +33,7 @@
 |---|---|
 | `flowchart_engine`: `dart analyze --fatal-infos`, `dart test` | no issues; **116 passed** (97 from F2 + 18 routing + 1 rollback) |
 | `tools/check_engine_purity.dart` | OK |
-| `flowchart_flutter`: `flutter analyze`, `flutter test` | no issues; **126 passed** (unit 40, canvas 62, widgets 22, strings 2) |
+| `flowchart_flutter`: `flutter analyze`, `flutter test` | no issues; **134 passed** (unit 40, canvas 62, widgets 22, group move 8, strings 2) |
 | `flowchart_demo`: `flutter analyze`, `flutter test` | no issues; **15 passed** |
 | Integration tests on **Windows** (`integration_test/editor_test.dart -d windows`) | **8 of 8 passed** (the narrow-screen sheet test returns early on the wide layout and checks nothing there) |
 | Integration tests on **Android** (Note10+, debug build) | **8 of 8 passed** (final version of editor_test.dart); performance test run separately in profile mode, passed |
@@ -118,8 +118,21 @@ Listed in `packages/flowchart_flutter/README.md` (no obstacle-aware routing, no 
 | PNG export on device | verified |
 | Overview pan + zoom with 1,000 nodes | verified, 19 of 242 late frames |
 | Pan and node-drag performance with 1,000 nodes at actual size | verified, 6 of 181 and 3 of 184 late frames |
-| On-screen keyboard with Vietnamese input, by hand | **not verified** |
-| Checked by a person | **not done** |
+| On-screen keyboard with Vietnamese input, by hand | verified by the owner: natural; a slight lag noticeable on close attention, judged acceptable (debug build) |
+| Checked by a person | done by the owner on the Note10+ (debug build), see owner feedback below |
+
+### Owner feedback (Note10+, debug build)
+
+| Topic | Feedback | Action |
+|---|---|---|
+| Vietnamese typing and in-node editing | Natural; slight lag on close attention, acceptable | none (debug build; recheck in release) |
+| Accidental pans or drags | Did not happen. Nodes, ports and corners are easy to hit once zoomed in enough, which is expected | none |
+| Pinch zoom | Fine, natural | none |
+| Text and button size | Good enough; zoom when needed | none |
+| Moving a node | Dragging the body works and feels natural | none |
+| Moving a group | Not possible in practice | fixed, see below |
+
+Group move fix: a group could only be grabbed by its frame line or its (invisible when untitled) title strip, and in the sample diagram the steps drawn inside "Fulfilment" were not members of the group, so moving it moved only the frame. Now a tap on an empty spot inside a group selects the innermost group, and a move button (four arrows) appears centered above it, clear of the corner handles and ports (below the group when above is off screen). Dragging it moves the group with its nodes and nested groups as one undo step; dragging an empty spot inside a group still pans. The sample's members were corrected. Tests: 8 widget tests (`group_move_test.dart`) and one device test; device run 9 of 9 passed. An updated debug build was installed for the owner.
 
 ## Exit gate (F3)
 
@@ -131,4 +144,4 @@ Listed in `packages/flowchart_flutter/README.md` (no obstacle-aware routing, no 
 | Android gestures verified on a device | met for the listed gestures (synthesized input); hand testing open |
 | Android large-diagram editing performance | met (re-run) |
 
-F3 is complete except hand testing by a person. A debug build of the demo was installed on the Note10+ for the owner to try; feedback goes into the Android checklist.
+F3 is complete. The owner tried the debug build on the Note10+; his one finding (moving a group) is fixed and covered by tests.

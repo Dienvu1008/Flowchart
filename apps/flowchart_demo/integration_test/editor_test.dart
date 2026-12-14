@@ -134,6 +134,39 @@ void main() {
     expect((e.sourceId, e.targetId, e.sourcePortId), ('start', 'stock', 'bottom'));
   });
 
+  testWidgets('touch: tap inside a group, then drag its move button: the group and its steps move', (t) async {
+    final c = await launch(t);
+    // Zoom so the group is comfortably large, then tap an empty spot inside it.
+    c.centerOn(c.document.groups['g1']!.bounds.rect);
+    c.zoomBy(1.4);
+    await t.pumpAndSettle();
+    final canvasTopLeft = t.getTopLeft(find.byType(FlowchartCanvas));
+    final frame = c.document.groups['g1']!.bounds;
+    final pay = c.document.nodes['pay']!.bounds;
+    final ship = c.document.nodes['ship']!.bounds;
+    // Between "Take payment" and "Ship order", right of the connector.
+    final emptyDoc = Offset(pay.right - 10, (pay.bottom + ship.top) / 2);
+    await t.tapAt(canvasTopLeft + c.view.toScreen(emptyDoc));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(c.selectedGroupIds, {'g1'});
+    final button = moveHandlePosition(c, const HitMetrics.touch())!;
+    final before = {for (final id in ['pay', 'ship', 'done']) id: c.document.nodes[id]!.position};
+    final outside = c.document.nodes['stock']!.position;
+    final g = await t.startGesture(canvasTopLeft + c.view.toScreen(button));
+    await g.moveBy(const Offset(30, 0));
+    await g.moveBy(const Offset(30, 30));
+    await g.up();
+    await t.pumpAndSettle();
+    final dx = c.document.groups['g1']!.bounds.left - frame.left;
+    expect(dx, greaterThan(20));
+    for (final id in before.keys) {
+      expect(c.document.nodes[id]!.position.x - before[id]!.x, closeTo(dx, 1e-6), reason: id);
+    }
+    expect(c.document.nodes['stock']!.position, outside);
+    c.undo();
+    expect(c.document.groups['g1']!.bounds, frame);
+  });
+
   testWidgets('touch: long press on a node opens the context menu', (t) async {
     final c = await launch(t);
     final p = screenOf(t, c, 'stock');
